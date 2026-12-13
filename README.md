@@ -120,6 +120,19 @@ CryptoHFTData 没有 15m bar 端点，只有小时级逐笔 `trades`。管线：
 volume 抓取缺口、运行时 ATR 标度（约为归档 1.1×）、以及 15m OHLC 合成 tick
 与实盘逐笔撮合的差异。
 
+### 4.3 波动率因子研究（2024–2026，Binance 15m）
+
+对 DVOL-BTC/ETH、BVIV/EVIV、CMC20 合成日频因子，与 7,376 个回合的 20 笔滚动胜率做 IC、分位与过滤检验：
+
+- 净胜率 **39.9%**；毛 +42,532，手续费 -149,721，2bps 滑点 -84,660，净 **-191,849**；
+- 36 个自然月中 **0 个**同时满足 IS（1–15 日）≥55% 且 OOS（16–月末）≥55%；
+- 因子 IC（未来 20 笔）：`CMC20_vol_20` **-0.115**、`DVOL_ETH_close` **-0.081**；
+- 复合过滤把净亏损从 -107,189 收窄到 -7,291，胜率仅 39.9%→41.0%，**仍未达 55% 门禁**；
+- 近 20 笔滚动胜率 45% → 触发停机规则；再训练门禁不通过。
+
+完整报告：[`research/FACTOR_RESEARCH_REPORT.md`](research/FACTOR_RESEARCH_REPORT.md)。
+监控与再训练门禁：[`research/monitor_guard.py`](research/monitor_guard.py)（20 笔 <50% 停机；IS/OOS ≥55% 才允许复机）。
+
 ---
 
 ## 5. 开发与优化过程

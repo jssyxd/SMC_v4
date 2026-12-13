@@ -1,0 +1,58 @@
+# RD-Agent style factor research DAG for SMC_v4 + volatility indices
+# Deterministic stages run locally; RD-Agent / qlib / AlphaGPT / Credal are external adapters.
+version: 1
+name: smc_v4_vol_factor_winrate
+data_root: W:/database
+workspace: W:/database/05_backtests/factor_lab
+
+stages:
+  - id: data_audit
+    run: python -c "import json;d=json.load(open('W:/database/03_governed_lake/v2_parquet_lake/manifest/vol_indices_manifest.json'));print(d['datasets'].keys())"
+    artifacts: [manifest/vol_indices_manifest.json]
+
+  - id: build_factors
+    run: python build_factors.py
+    needs: [data_audit]
+    artifacts: [factors_daily.parquet]
+
+  - id: baseline_backtest
+    run: python long_backtest.py
+    needs: [data_audit]
+    artifacts: [trades_long_binance.csv, long_backtest_summary.json]
+
+  - id: factor_screen
+    run: python factor_winrate.py
+    needs: [build_factors, baseline_backtest]
+    artifacts: [factor_ic.csv, factor_quintiles.csv, factor_winrate_report.md]
+
+  - id: cost_is_oos_mc
+    run: python enhanced_metrics.py
+    needs: [baseline_backtest]
+    artifacts: [enhanced_metrics.json, monthly_is_oos.csv, yearly.csv]
+
+  - id: rdagent_hypothesis
+    adapter: microsoft/RD-Agent
+    needs: [factor_screen]
+    config:
+      factor_library: microsoft/qlib Alpha158
+      miner: imblue-bit/AlphaGPT
+      objective: rolling20_win_rate
+      constraints: [no_lookahead, max_features_20]
+    note: requires RD-Agent + LLM credentials; emits hypothesis JSON consumed by credal_validation
+
+  - id: credal_validation
+    adapter: Credal Transformer (arXiv 2510.12137)
+    needs: [rdagent_hypothesis, cost_is_oos_mc]
+    checks:
+      - purged_walk_forward
+      - deflated_sharpe
+      - probability_of_backtest_overfitting
+      - monte_carlo_bootstrap
+    gate: all_pass
+
+  - id: deploy_gate
+    run: python monitor_guard.py --trades trades_long_binance.csv
+    needs: [credal_validation]
+    rules:
+      halt: last20_win_rate < 0.50
+      retrain_accept: is_win_rate >= 0.55 and oos_win_rate >= 0.55

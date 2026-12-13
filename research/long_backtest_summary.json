@@ -1,0 +1,13 @@
+{
+  "trades": 11032,
+  "final_balance": 5440.3354395,
+  "net_pnl": -94559.6645605,
+  "start": "2024-01-01 00:00:00+00:00",
+  "end": "2026-12-12 00:00:00+00:00",
+  "symbols": [
+    "BTCUSDT",
+    "ETHUSDT",
+    "SOLUSDT",
+    "BNBUSDT"
+  ]
+}

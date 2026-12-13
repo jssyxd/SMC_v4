@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versioning: SemVer.
 
+## [4.1.0] — 2026-12-13
+
+### Added
+- 波动率/指数因子研究：DVOL-BTC/ETH、BVIV/EVIV、CMC20 日频因子（IC、分位、复合过滤）。
+- 2024–2026 Binance 15m 长周期 Nautilus 回测（7,376 回合）。
+- 成本/复利/滑点、月度 IS/OOS、自然年、蒙特卡洛分析。
+- 滚动胜率停机与再训练门禁：`research/monitor_guard.py`。
+- 独立多智能体审计（前视、费用、部分止盈、监控排序）并修复。
+
+### Findings
+- 净胜率 39.9%，毛 +42.5k，费用+滑点 -234.4k，净 -191.8k；复利权益归零。
+- 36 个月中 0 个月满足 IS/OOS 双 55% 门禁；近 20 笔胜率 45%，触发停机。
+- 因子过滤把净亏损从 -107k 收窄到 -7.3k，但胜率仍仅 41%。
+- 结论：现有规则不足以覆盖成本，需要 RD-Agent/AlphaGPT 级别的新因子搜索。
+
 ## [4.0.0] — 2026-12-13
 
 ### Retained / Changed
