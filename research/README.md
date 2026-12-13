@@ -11,5 +11,6 @@
 | `monitor_guard.py` | 20 笔 <50% 停机；IS/OOS ≥55% 复机门禁 |
 | `FACTOR_RESEARCH_REPORT.md` | 汇总报告（含负结果） |
 | `alpha158_expressions.json` | qlib 0.9.7 Alpha158 的 158 个表达式 |
+| `cmc20_regime_winrate/` | 会话记录：CMC20 前置趋势 × 滚动胜率（探索性，非显著，待深入研究） |
 | `workflow/` | RD-Agent 风格 DAG 与启用说明 |
 | `ENVIRONMENT.md` | qlib/RD-Agent 安装与未跑通原因 |
