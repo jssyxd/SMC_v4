@@ -1,0 +1,116 @@
+{
+  "fixed_geometry": {
+    "sl_mult": 1.5,
+    "tp1_mult": 1.5,
+    "tp2_mult": 2.0,
+    "tp1_frac": 0.5,
+    "atr": [
+      14,
+      50
+    ],
+    "atr_ratio": [
+      0.45,
+      2.0
+    ],
+    "pullback": 0.5
+  },
+  "deploy_gate": {
+    "u_max": 0.3,
+    "c_max": 0.3
+  },
+  "spans": {
+    "IS": [
+      "2026-10-01",
+      "2026-11-07"
+    ],
+    "OOS": [
+      "2026-11-07",
+      "2026-12-14"
+    ]
+  },
+  "selection": "max lower confidence bound net_avg - 1.96*SE, min 50 trades",
+  "best": {
+    "tag": "w13",
+    "weights": [
+      10,
+      26,
+      31,
+      11,
+      22
+    ],
+    "trades": 536,
+    "net_win": 0.5354,
+    "net_pnl": -9589.3,
+    "net_avg": -17.89,
+    "net_std": 607.52,
+    "net_se": 26.24,
+    "lcb": -69.32,
+    "months_pos": 0,
+    "months_total": 2,
+    "months": {
+      "2026-10": -1.81,
+      "2026-11": -87.58
+    }
+  },
+  "bootstrap_max": {
+    "observed_best_net_avg": -17.17,
+    "null_max_mean": 22.65,
+    "null_max_p95": 74.36,
+    "p_value": 0.9621
+  },
+  "is": {
+    "trades": 536,
+    "net_win": 0.5354,
+    "net_pnl": -9589.3,
+    "net_avg": -17.89,
+    "net_std": 607.52,
+    "net_se": 26.24,
+    "lcb": -69.32,
+    "months_pos": 0,
+    "months_total": 2,
+    "months": {
+      "2026-10": -1.81,
+      "2026-11": -87.58
+    }
+  },
+  "oos": {
+    "trades": 575,
+    "net_win": 0.5496,
+    "net_pnl": 1410.7,
+    "net_avg": 2.45,
+    "net_std": 729.23,
+    "net_se": 30.41,
+    "lcb": -57.15,
+    "months_pos": 1,
+    "months_total": 2,
+    "months": {
+      "2026-11": 24.46,
+      "2026-12": -43.56
+    }
+  },
+  "oos_contaminated": true,
+  "walk_forward": {
+    "span": [
+      "2026-10-01",
+      "2026-12-14"
+    ],
+    "trades": 1111,
+    "net_avg": 7.13,
+    "months": {
+      "2026-10": {
+        "mean": -1.81,
+        "trades": 436
+      },
+      "2026-11": {
+        "mean": 25.7,
+        "trades": 424
+      },
+      "2026-12": {
+        "mean": -14.75,
+        "trades": 182
+      }
+    },
+    "positive_months": 1,
+    "total_months": 3
+  }
+}
