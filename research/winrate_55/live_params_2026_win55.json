@@ -1,0 +1,43 @@
+{
+  "version": "2026-12-13-full-sample-win55-gross",
+  "deployable": false,
+  "reason": "gross win >=55% but net-of-fee win is 51.37% IS and 53.90% OOS; net PnL is negative in both splits",
+  "params": {
+    "sl_mult": 2.0,
+    "tp1_mult": 0.75,
+    "tp2_mult": 2.0,
+    "tp1_frac": 1.0,
+    "min_score": {
+      "BTC-USDT-SWAP": 60.0,
+      "ETH-USDT-SWAP": 60.0,
+      "SOL-USDT-SWAP": 58.0,
+      "BNB-USDT-SWAP": 60.0
+    }
+  },
+  "splits": {
+    "is": {
+      "start": "2026-01-01",
+      "end": "2026-10-10",
+      "trades": 2949,
+      "gross_win": 0.5629,
+      "net_win": 0.5137,
+      "net_pnl": -49303.1,
+      "fees": 61335.8
+    },
+    "oos": {
+      "start": "2026-10-10",
+      "end": "2026-12-13",
+      "trades": 1078,
+      "gross_win": 0.5751,
+      "net_win": 0.539,
+      "net_pnl": -22188.0,
+      "fees": 37767.3
+    }
+  },
+  "cmc20": {
+    "tf": {"diff": -0.0166, "p": 0.0924},
+    "d1": {"diff": -0.0036, "p": 0.7152},
+    "d35": {"diff": 0.0185, "p": 0.0603},
+    "association": "not significant"
+  }
+}
