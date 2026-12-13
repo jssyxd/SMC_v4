@@ -509,7 +509,14 @@ class SMCLiveStrategy(Strategy):
     def __init__(self, config: SMCLiveConfig) -> None:
         super().__init__(config)
         self.cfg = config
-        self.feats = SMCFeatures()
+        self.feats = SMCFeatures(
+            pullback_mult=getattr(config, "pullback_mult", 0.5),
+            w_trend=getattr(config, "w_trend", 30.0),
+            w_vol=getattr(config, "w_vol", 25.0),
+            w_clv=getattr(config, "w_clv", 15.0),
+            w_atr=getattr(config, "w_atr", 15.0),
+            w_pullback=getattr(config, "w_pullback", 15.0),
+        )
         self.filter = EvidentialFilter(u_max=config.u_max, c_max=config.c_max)
 
         # Confirmed Active Position State (Updated ONLY on on_order_filled)
@@ -1074,6 +1081,12 @@ def main() -> None:
         strat_cfg.price_precision = prec
         strat_cfg.risk_pct = 0.01           # 日志实测: 单笔 1.0% 自由保证金风险
         strat_cfg.min_score = score         # 日志实测: BTC/ETH/BNB 60.0, SOL 58.0
+        strat_cfg.pullback_mult = 0.5
+        strat_cfg.w_trend = 30.0
+        strat_cfg.w_vol = 25.0
+        strat_cfg.w_clv = 15.0
+        strat_cfg.w_atr = 15.0
+        strat_cfg.w_pullback = 15.0
         strat_cfg.u_max = 0.30              # 预训练门控 u <= 0.30
         strat_cfg.c_max = 0.30              # 预训练门控 C < 0.30
         strat_cfg.tp1_r = 1.5               # IF-1b: TP1 平 50% + 剩余仓位保本

@@ -19,6 +19,11 @@ EMA_SLOW = 50
 EMA_TREND = 96
 VOL_SMA = 20
 PULLBACK_MULT = 0.50
+W_TREND = 30.0
+W_VOL = 25.0
+W_CLV = 15.0
+W_ATR = 15.0
+W_PULLBACK = 15.0
 
 # Entry and exit geometry
 ENTRY_OFFSET_ATR = 0.20
@@ -75,6 +80,11 @@ FROZEN_PARAMS = {
     "ema_trend": EMA_TREND,
     "vol_sma": VOL_SMA,
     "pullback_mult": PULLBACK_MULT,
+    "w_trend": W_TREND,
+    "w_vol": W_VOL,
+    "w_clv": W_CLV,
+    "w_atr": W_ATR,
+    "w_pullback": W_PULLBACK,
     "entry_offset_atr": ENTRY_OFFSET_ATR,
     "sl_atr_mult": SL_ATR_MULT,
     "sl_floor_pct": SL_FLOOR_PCT,
@@ -102,6 +112,7 @@ def validate() -> None:
     assert (ATR_RATIO_MIN, ATR_RATIO_MAX) == (0.45, 2.0)
     assert (EMA_FAST, EMA_SLOW, EMA_TREND) == (20, 50, 96)
     assert VOL_SMA == 20 and PULLBACK_MULT == 0.5
+    assert (W_TREND, W_VOL, W_CLV, W_ATR, W_PULLBACK) == (30.0, 25.0, 15.0, 15.0, 15.0)
     assert ENTRY_OFFSET_ATR == 0.20
     assert SL_ATR_MULT == 1.5 and SL_FLOOR_PCT == 0.005
     assert (TP1_R, TP2_R, TP1_PARTIAL) == (1.5, 2.0, 0.5)
