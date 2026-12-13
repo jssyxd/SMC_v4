@@ -48,6 +48,7 @@
   .up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); }
   .side { font-weight: 600; }
   .empty { color: var(--muted); text-align: center; padding: 22px 14px; }
+  .note { color: var(--muted); font-size: 11px; padding: 8px 14px; border-top: 1px solid var(--line); }
   .banner { display: none; margin-top: 14px; padding: 10px 14px; border-radius: 10px;
     background: rgba(239,68,68,.08); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; font-size: 12px; }
   .banner.show { display: block; }
@@ -117,16 +118,6 @@
 
 
   <section class="chart">
-    <div class="sec-head"><h2>当前启用参数</h2><span class="count" id="runtime-stamp"></span></div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>参数</th><th>值</th><th>来源</th></tr></thead>
-        <tbody id="runtime-body" data-testid="runtime-body"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="chart">
     <div class="sec-head"><h2>平仓退出原因分布</h2><span class="count" id="exit-count-total"></span></div>
     <div class="table-wrap">
       <table>
@@ -159,8 +150,19 @@
     <div class="sec-head"><h2>最近成交</h2><span class="count" id="fill-count"></span></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>合约</th><th>方向</th><th>价格</th><th>数量</th><th>手续费</th><th>时间</th></tr></thead>
+        <thead><tr><th>合约</th><th>方向</th><th>价格</th><th>数量</th><th>手续费</th><th>已实现盈亏</th><th>除手续费、资金费净盈亏</th><th>时间</th></tr></thead>
         <tbody id="fills-body" data-testid="fills-body"></tbody>
+      </table>
+    </div>
+    <div class="note" id="fills-note"></div>
+  </section>
+
+  <section class="chart">
+    <div class="sec-head"><h2>当前启用参数</h2><span class="count" id="runtime-stamp"></span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>参数</th><th>值</th><th>来源</th></tr></thead>
+        <tbody id="runtime-body" data-testid="runtime-body"></tbody>
       </table>
     </div>
   </section>
@@ -431,19 +433,30 @@
     const fills = data.fills || [];
     const fbody = $("fills-body");
     fbody.replaceChildren();
-    if (!fills.length) empty(fbody, "暂无成交", 6);
+    if (!fills.length) empty(fbody, "暂无成交", 8);
     fills.forEach((f) => {
       const side = f.side === "buy" || f.side === "sell" ? f.side.toUpperCase() : f.side;
+      const gross = Number(f.realizedPnl);
+      const net = f.netPnl == null ? null : Number(f.netPnl);
       fbody.appendChild(row([
         cell(f.instId),
         cell(side, side === "BUY" ? "up" : "down"),
         cell(fmt(f.fillPx)),
         cell(fmt(f.fillSz, 0)),
         cell(fmt(f.fee, 4)),
+        cell(fmt(f.realizedPnl, 4), gross > 0 ? "up" : gross < 0 ? "down" : "muted"),
+        cell(net == null ? "-" : fmt(net, 4), net == null ? "muted" : net > 0 ? "up" : net < 0 ? "down" : "muted"),
         cell(ts(f.fillTime)),
       ]));
     });
     $("fill-count").textContent = `${fills.length} 笔`;
+    const rec = data.pnl_reconciliation || {};
+    const recText = rec.total_positions
+      ? ` 资金费对账通过 ${rec.reconciled_positions}/${rec.total_positions} 笔平仓交易。`
+      : "";
+    $("fills-note").textContent =
+      "已实现盈亏 = OKX 逐笔成交盈亏（价格变动，不含手续费与资金费）；净盈亏 = 已实现盈亏 + 手续费 + 资金费（OKX 原始符号，手续费与资金费为负即扣减）。" +
+      "资金费按 OKX 持仓历史逐笔对账分配，对账未通过或非平仓的成交显示 -。" + recText;
 
     $("updated").textContent = new Date().toLocaleTimeString("zh-CN", { hour12: false });
     $("badge").textContent = "LIVE";

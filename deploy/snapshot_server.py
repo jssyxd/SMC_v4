@@ -35,15 +35,203 @@ RUNTIME_PATH = Path("/opt/nautilus/logs/runtime_state.json")
 SAMPLE_SECONDS = 60
 
 _CACHE = {"ts": 0.0, "body": None}
+_TRADE_CACHE = {"ts": 0.0, "body": None}
 _HIST_LOCK = threading.Lock()
 _LAST_APPEND = 0.0
+TRADE_CACHE_TTL = 15.0
 
 PATHS = {
     "balance": "/api/v5/account/balance",
     "positions": "/api/v5/account/positions?instType=SWAP",
     "orders": "/api/v5/trade/orders-pending?instType=SWAP",
-    "fills": "/api/v5/trade/fills-history?instType=SWAP&limit=20",
+    "fills": "/api/v5/trade/fills-history?instType=SWAP&limit=100",
+    "positions_history": "/api/v5/account/positions-history?instType=SWAP&limit=50",
+    "funding_bills": "/api/v5/account/bills?instType=SWAP&type=8&limit=100",
 }
+
+CLOSING_SIDE = {"long": "sell", "short": "buy"}
+MATCH_WINDOW_MS = 1500
+FILL_ROWS = 20
+
+
+def _num(value) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _ts(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _attribute_pnl(fills_raw: list, positions_raw: list, funding_raw: list) -> dict:
+    """Attach realized PnL, fee and funding to every fill.
+
+    OKX reports a fill's price PnL in `fillPnl` and its commission in `fee`, but
+    funding fee is billed separately against the position, not the order. A closed
+    position is rebuilt from `positions-history`, where one row describes one
+    position lifecycle (a partially closed position is rewritten in place until it
+    is fully closed, so it is still a single row).
+
+    Every fill is matched to the innermost position that was open at that moment,
+    which keeps a long-lived position from absorbing the closing fills of the
+    shorter positions nested inside it:
+
+      fillPnl != 0 -> the fill closed a position, so it matches the innermost
+                      open position whose closing side equals the fill side
+      fillPnl == 0 -> the fill opened a position, so it matches the innermost
+                      open position whose opening side equals the fill side
+
+    Funding bills carry the instrument only, so each is matched the same way, to
+    the innermost position open at the billing timestamp. Every bill is consumed
+    once, so overlapping windows cannot bill the same funding twice.
+
+    A position counts as reconciled only when the exchange's own numbers add up:
+      sum(exit fillPnl) == pnl
+      sum(entry + exit fees) == fee
+      sum(funding bills) == fundingFee
+      pnl + fee + fundingFee == realizedPnl
+    Only reconciled positions contribute funding to a fill; the rest keep their
+    fill-level price PnL and commission, which OKX reports directly.
+    """
+    fills = []
+    for f in fills_raw:
+        fills.append({
+            "id": f.get("billId") or f.get("tradeId"),
+            "instId": f.get("instId"),
+            "side": f.get("side"),
+            "posSide": f.get("posSide"),
+            "fillPx": f.get("fillPx"),
+            "fillSz": f.get("fillSz"),
+            "fillTime": f.get("fillTime"),
+            "fee": f.get("fee"),
+            "feeCcy": f.get("feeCcy"),
+            "pnl": _num(f.get("fillPnl")),
+            "funding": None,
+            "net": None,
+            "reconciled": False,
+            "position": None,
+        })
+    positions = []
+    for p in positions_raw:
+        positions.append({
+            "instId": p.get("instId"),
+            "cTime": _ts(p.get("cTime")),
+            "uTime": _ts(p.get("uTime")),
+            "direction": p.get("direction"),
+            "type": p.get("type"),
+            "pnl": _num(p.get("pnl")),
+            "fee": _num(p.get("fee")),
+            "fundingFee": _num(p.get("fundingFee")),
+            "realizedPnl": _num(p.get("realizedPnl")),
+            "closeTotalPos": _num(p.get("closeTotalPos")),
+            "closeSide": CLOSING_SIDE.get(p.get("direction"), "sell"),
+        })
+    for pos in positions:
+        pos["entry_side"] = "buy" if pos["closeSide"] == "sell" else "sell"
+        pos["close_fills"] = []
+        pos["entry_fills"] = []
+    bills = []
+    for b in funding_raw:
+        bills.append({
+            "id": b.get("billId"),
+            "instId": b.get("instId"),
+            "ts": _ts(b.get("ts")),
+            "amount": _num(b.get("pnl")),
+            "used": False,
+        })
+
+    def _open_positions(inst_id: str, ts: int) -> list:
+        return [
+            pos for pos in positions
+            if pos["instId"] == inst_id and pos["cTime"] - MATCH_WINDOW_MS <= ts <= pos["uTime"]
+        ]
+
+    # Match every fill to the innermost position that was open at that moment.
+    for f in fills:
+        ts = _ts(f["fillTime"])
+        candidates = _open_positions(f["instId"], ts)
+        if not candidates:
+            continue
+        if f["pnl"] != 0:
+            role = "close"
+        else:
+            role = "entry"
+        matches = [
+            pos for pos in candidates
+            if (pos["closeSide"] if role == "close" else pos["entry_side"]) == f["side"]
+        ]
+        if not matches:
+            continue
+        pos = max(matches, key=lambda p: (p["cTime"], -p["uTime"]))
+        pos["close_fills" if role == "close" else "entry_fills"].append(f)
+        f["position"] = pos
+
+    for pos in positions:
+        close_pnl = sum(f["pnl"] for f in pos["close_fills"])
+        all_fee = sum(_num(f["fee"]) for f in pos["entry_fills"] + pos["close_fills"])
+        closed_sz = sum(_num(f["fillSz"]) for f in pos["close_fills"])
+        pos["pnl_ok"] = bool(pos["close_fills"]) and abs(close_pnl - pos["pnl"]) < 1e-6
+        pos["fee_ok"] = abs(all_fee - pos["fee"]) < 1e-6
+        pos["size_ok"] = abs(closed_sz - pos["closeTotalPos"]) < 1e-6
+        pos["net_ok"] = abs(
+            (pos["pnl"] + pos["fee"] + pos["fundingFee"]) - pos["realizedPnl"]
+        ) < 1e-6
+        # A row whose fills do not add up cannot vouch for its funding window, so
+        # it is not allowed to claim funding bills that belong to other rows.
+        pos["fill_reconciled"] = pos["pnl_ok"] and pos["fee_ok"] and pos["size_ok"]
+
+    # Second pass: hand funding bills to the fill-reconciled rows only, oldest
+    # close first, so an older window keeps its own funding instead of losing it
+    # to a shorter position nested inside it.
+    for pos in sorted(positions, key=lambda x: x["uTime"]):
+        if not pos["fill_reconciled"]:
+            pos["funding_bills"] = []
+            pos["funding_ok"] = False
+            pos["reconciled"] = False
+            continue
+        pos["funding_bills"] = [
+            b for b in bills
+            if not b["used"] and b["instId"] == pos["instId"]
+            and pos["cTime"] < b["ts"] <= pos["uTime"]
+        ]
+        for b in pos["funding_bills"]:
+            b["used"] = True
+        pos["funding_ok"] = abs(
+            sum(b["amount"] for b in pos["funding_bills"]) - pos["fundingFee"]
+        ) < 1e-6
+        pos["reconciled"] = pos["funding_ok"] and pos["net_ok"]
+
+        closed_sz = sum(_num(f["fillSz"]) for f in pos["close_fills"])
+        for f in pos["close_fills"]:
+            if pos["reconciled"] and closed_sz:
+                share = pos["fundingFee"] * _num(f["fillSz"]) / closed_sz
+            else:
+                share = None
+            f["funding"] = share
+            f["net"] = f["pnl"] + _num(f["fee"]) + (share if share is not None else 0.0)
+            f["reconciled"] = pos["reconciled"]
+        for f in pos["entry_fills"]:
+            f["funding"] = 0.0
+            f["net"] = f["pnl"] + _num(f["fee"])
+            f["reconciled"] = pos["reconciled"]
+
+    for f in fills:
+        if f["funding"] is None:
+            f["net"] = None
+
+    reconciled = sum(1 for p in positions if p["reconciled"])
+    return {
+        "fills": fills,
+        "positions": positions,
+        "reconciled_positions": reconciled,
+        "total_positions": len(positions),
+        "unattributed_funding_bills": sum(1 for b in bills if not b["used"]),
+    }
 
 
 def _sign(secret: str, ts: str, method: str, path: str, body: str = "") -> str:
@@ -96,11 +284,24 @@ def _load_last_append() -> float:
     return 0.0
 
 
+def _trade_pnl() -> dict:
+    """Closed-position PnL with funding attribution, cached separately from the snapshot."""
+    now = time.time()
+    if _TRADE_CACHE["body"] is not None and now - _TRADE_CACHE["ts"] < TRADE_CACHE_TTL:
+        return _TRADE_CACHE["body"]
+    fills = _get(PATHS["fills"]).get("data", [])
+    positions = _get(PATHS["positions_history"]).get("data", [])
+    funding = _get(PATHS["funding_bills"]).get("data", [])
+    body = _attribute_pnl(fills, positions, funding)
+    _TRADE_CACHE.update(ts=now, body=body)
+    return body
+
+
 def _snapshot() -> dict:
     balance = _get(PATHS["balance"])
     positions = _get(PATHS["positions"])
     orders = _get(PATHS["orders"])
-    fills = _get(PATHS["fills"])
+    trade = _trade_pnl()
 
     data = balance.get("data", [{}])[0] if balance.get("data") else {}
     usdt = next((b for b in data.get("details", []) if b.get("ccy") == "USDT"), {})
@@ -137,16 +338,20 @@ def _snapshot() -> dict:
     ]
     fill_rows = [
         {
-            "instId": f.get("instId"),
-            "side": f.get("side"),
-            "posSide": f.get("posSide"),
-            "fillPx": f.get("fillPx"),
-            "fillSz": f.get("fillSz"),
-            "fillTime": f.get("fillTime"),
-            "fee": f.get("fee"),
-            "feeCcy": f.get("feeCcy"),
+            "instId": f["instId"],
+            "side": f["side"],
+            "posSide": f["posSide"],
+            "fillPx": f["fillPx"],
+            "fillSz": f["fillSz"],
+            "fillTime": f["fillTime"],
+            "fee": f["fee"],
+            "feeCcy": f["feeCcy"],
+            "realizedPnl": round(f["pnl"], 8),
+            "fundingFee": None if f["funding"] is None else round(f["funding"], 8),
+            "netPnl": None if f["net"] is None else round(f["net"], 8),
+            "reconciled": f["reconciled"],
         }
-        for f in fills.get("data", [])
+        for f in trade["fills"][:FILL_ROWS]
     ]
     upl = sum(float(p.get("upl") or 0) for p in pos_rows)
     snap = {
@@ -161,6 +366,11 @@ def _snapshot() -> dict:
         "positions": pos_rows,
         "pending_orders": order_rows,
         "fills": fill_rows,
+        "pnl_reconciliation": {
+            "reconciled_positions": trade["reconciled_positions"],
+            "total_positions": trade["total_positions"],
+            "unattributed_funding_bills": trade["unattributed_funding_bills"],
+        },
         "counts": {
             "positions": len(pos_rows),
             "pending_orders": len(order_rows),
