@@ -268,10 +268,8 @@ ROLLING_PATH = Path("/logs/rolling_results.json")
 RUNTIME_PATH = Path("/logs/runtime_state.json")
 EXIT_REASONS = ("STOP_LOSS", "TAKE_PROFIT_TP1", "TAKE_PROFIT_TP1_PARTIAL", "TAKE_PROFIT")
 RUNTIME_STATE: dict = {"symbols": {}, "exit_counts": {}, "updated_at": None}
-ROLLING_WINDOW = 20
-ROLLING_MIN_WIN = 0.50
-ROLLING_RESULTS: deque = deque(maxlen=ROLLING_WINDOW)
-STRATEGY_REGISTRY: list = []
+EXIT_COUNTS_PATH = Path("/logs/exit_counts.json")
+EXIT_COUNTS: dict = {reason: 0 for reason in EXIT_REASONS}
 
 
 def _load_rolling_results() -> None:
@@ -338,6 +336,32 @@ def trigger_global_halt(source: str) -> None:
 
 
 _load_rolling_results()
+def _load_exit_counts() -> dict:
+    counts = {reason: 0 for reason in EXIT_REASONS}
+    try:
+        if EXIT_COUNTS_PATH.exists():
+            data = json.loads(EXIT_COUNTS_PATH.read_text(encoding="utf-8"))
+            for reason in EXIT_REASONS:
+                counts[reason] = int(data.get(reason, 0))
+    except Exception:
+        pass
+    return counts
+ROLLING_WINDOW = 20
+ROLLING_MIN_WIN = 0.50
+ROLLING_RESULTS: deque = deque(maxlen=ROLLING_WINDOW)
+STRATEGY_REGISTRY: list = []
+
+
+EXIT_COUNTS.update(_load_exit_counts())
+
+
+
+def _persist_exit_counts(counts: dict) -> None:
+    try:
+        EXIT_COUNTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        EXIT_COUNTS_PATH.write_text(json.dumps(counts), encoding="utf-8")
+    except Exception:
+        pass
 
 
 class SMCFeatures:
@@ -547,7 +571,6 @@ class SMCLiveStrategy(Strategy):
         self.winning_trades: int = 0
         self.realized_pnl: float = 0.0
         self.halted: bool = False
-        self.exit_counts: dict = {reason: 0 for reason in EXIT_REASONS}
         self.last_signal: dict = {}
         STRATEGY_REGISTRY.append(self)
         self._publish_runtime()
@@ -599,13 +622,10 @@ class SMCLiveStrategy(Strategy):
             "winning_trades": self.winning_trades,
             "realized_pnl": self.realized_pnl,
             "last_signal": self.last_signal,
-            "exit_counts": dict(self.exit_counts),
         }
-        counts = {reason: 0 for reason in EXIT_REASONS}
-        for other in STRATEGY_REGISTRY:
-            for reason, n in getattr(other, "exit_counts", {}).items():
-                counts[reason] = counts.get(reason, 0) + n
+        counts = dict(EXIT_COUNTS)
         RUNTIME_STATE["exit_counts"] = counts
+        _persist_exit_counts(counts)
         RUNTIME_STATE["exit_total"] = sum(counts.values())
         RUNTIME_STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
         try:
@@ -1000,8 +1020,8 @@ class SMCLiveStrategy(Strategy):
             self.realized_pnl += pnl
             self._record_rolling(pnl)
             reason = getattr(self, "_pending_exit_reason", None)
-            if reason in self.exit_counts:
-                self.exit_counts[reason] += 1
+            if reason in EXIT_COUNTS:
+                EXIT_COUNTS[reason] += 1
             self._pending_exit_reason = None
             self._publish_runtime()
             if getattr(self, "_pending_exit_partial", False):
