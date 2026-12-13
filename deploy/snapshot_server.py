@@ -31,6 +31,7 @@ OKX = "https://www.okx.com"
 CACHE_TTL = 2.0
 HISTORY_PATH = Path("/opt/nautilus/equity_history.jsonl")
 DASHBOARD_DIR = Path("/opt/dashboard")
+RUNTIME_PATH = Path("/opt/nautilus/logs/runtime_state.json")
 SAMPLE_SECONDS = 60
 
 _CACHE = {"ts": 0.0, "body": None}
@@ -284,6 +285,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/history":
             self._send(200, json.dumps(_history(), ensure_ascii=False).encode())
+            return
+        if self.path == "/runtime":
+            try:
+                body = RUNTIME_PATH.read_bytes()
+            except Exception:
+                body = b'{"symbols": {}, "exit_counts": {}, "exit_total": 0, "updated_at": null}'
+            self._send(200, body)
             return
         if self.path == "/daily":
             try:

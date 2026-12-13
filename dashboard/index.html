@@ -115,6 +115,26 @@
     <div class="axis"><span id="daily-start">-</span><span id="daily-end">-</span></div>
   </section>
 
+
+  <section class="chart">
+    <div class="sec-head"><h2>当前启用参数</h2><span class="count" id="runtime-stamp"></span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>参数</th><th>值</th><th>来源</th></tr></thead>
+        <tbody id="runtime-body" data-testid="runtime-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="chart">
+    <div class="sec-head"><h2>平仓退出原因分布</h2><span class="count" id="exit-count-total"></span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>原因</th><th>笔数</th><th>占比</th></tr></thead>
+        <tbody id="exit-body" data-testid="exit-body"></tbody>
+      </table>
+    </div>
+  </section>
   <section>
     <div class="sec-head"><h2>持仓</h2><span class="count" id="pos-count"></span></div>
     <div class="table-wrap">
@@ -275,6 +295,92 @@
     $("daily-end").textContent = days.length ? days[days.length - 1].date : "-";
   }
 
+
+  const EXIT_LABELS = {
+    STOP_LOSS: "止损 SL",
+    TAKE_PROFIT_TP1: "止盈 TP1",
+    TAKE_PROFIT_TP1_PARTIAL: "止盈 TP1 部分",
+    TAKE_PROFIT: "止盈 TP2",
+  };
+
+  function paramRows(rt) {
+    const syms = rt.symbols || {};
+    const names = Object.keys(syms).sort();
+    if (!names.length) return [];
+    const rows = [];
+    const first = syms[names[0]];
+    const w = first.score_weights || {};
+    rows.push(["评分模型", "100 分制加权评分（无 z-score）", "strategy/smc_live_trader_logparams.py"]);
+    rows.push(["评分权重 趋势/量能/CLV/ATR区间/回踩",
+      `${w.trend} / ${w.volume} / ${w.clv} / ${w.atr_regime} / ${w.pullback}`, "SMCFeatures"]);
+    rows.push(["ATR 快/慢", `${first.atr_fast} / ${first.atr_slow}`, "SMCFeatures"]);
+    rows.push(["ATR 比值区间", `${first.atr_ratio_min} ~ ${first.atr_ratio_max}`, "SMCFeatures"]);
+    rows.push(["EMA 快/中/趋势", `${first.ema_fast} / ${first.ema_slow} / ${first.ema_trend}`, "SMCFeatures"]);
+    rows.push(["成交量均线", String(first.vol_sma), "SMCFeatures"]);
+    rows.push(["回调倍数", `${first.pullback_mult} ATR`, "SMCFeatures"]);
+    rows.push(["入场分数门槛", names.map((n) => `${n} ${syms[n].min_score}`).join(" / "), "运行配置"]);
+    rows.push(["狄利克雷 u 门控", `u <= ${first.u_max}`, "EvidentialFilter"]);
+    rows.push(["狄利克雷 C 门控", `C < ${first.c_max}`, "EvidentialFilter"]);
+    rows.push(["最大信度下限", String(first.max_belief_min), "EvidentialFilter"]);
+    rows.push(["单笔风险 risk_pct", `${(first.risk_pct * 100).toFixed(2)}%`, "运行配置"]);
+    rows.push(["止损", `${first.sl_atr_mult} × ATR${first.atr_fast}，不低于 ${(first.sl_floor_pct * 100).toFixed(1)}%`, "SMC v4 固定"]);
+    rows.push(["TP1", `${first.tp1_r}R，平 50%，剩余止损移到保本`, "SMC v4 固定"]);
+    rows.push(["TP2", `${first.tp2_r}R，平剩余`, "SMC v4 固定"]);
+    rows.push(["挂单偏移", `${first.entry_offset_atr} ATR，限价 GTC，${first.max_pending_bars} 根未成交撤单`, "运行配置"]);
+    rows.push(["熔断/冷却", `${first.max_loss_streak} 连亏 → ${first.cooldown_bars} 根 15m`, "运行配置"]);
+    rows.push(["并发上限", String(first.max_concurrent_positions), "PortfolioCoordinator"]);
+    const sig = first.last_signal || {};
+    rows.push(["最新信号", sig.ts ? `${sig.direction} score=${sig.score} u/C 见下` : "尚无", "策略运行"]);
+    rows.push(["最新信号分数 多/空", `${sig.score_long ?? "-"} / ${sig.score_short ?? "-"}`, "策略运行"]);
+    rows.push(["最新信号 ATR / 比值", `${sig.atr ?? "-"} / ${sig.atr_ratio ?? "-"}`, "策略运行"]);
+    return rows;
+  }
+
+  function renderRuntime(rt) {
+    const body = $("runtime-body");
+    body.replaceChildren();
+    const rows = paramRows(rt);
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      td.className = "empty";
+      td.textContent = "交易程序尚未上报运行参数";
+      tr.appendChild(td);
+      body.appendChild(tr);
+    } else {
+      rows.forEach(([k, v, src]) => {
+        body.appendChild(row([cell(k), cell(v), cell(src, "muted")]));
+      });
+    }
+    $("runtime-stamp").textContent = rt.updated_at ? `上报 ${rt.updated_at}` : "";
+
+    const counts = rt.exit_counts || {};
+    const total = rt.exit_total || Object.values(counts).reduce((a, b) => a + b, 0);
+    const ebody = $("exit-body");
+    ebody.replaceChildren();
+    const keys = Object.keys(EXIT_LABELS).filter((k) => counts[k]);
+    if (!keys.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      td.className = "empty";
+      td.textContent = "尚无平仓退出记录";
+      tr.appendChild(td);
+      ebody.appendChild(tr);
+    } else {
+      keys.forEach((k) => {
+        const n = counts[k];
+        ebody.appendChild(row([
+          cell(EXIT_LABELS[k]),
+          cell(String(n)),
+          cell(`${((n / total) * 100).toFixed(1)}%`),
+        ]));
+      });
+    }
+    $("exit-count-total").textContent = total ? `共 ${total} 笔` : "";
+  }
+
   function render(data) {
     const b = data.balance || {};
     $("usdt-eq").textContent = fmt(b.usdt_eq);
@@ -371,6 +477,12 @@
         renderDaily(await dr.json());
       } catch (error) {
         // daily bars stay on their placeholder
+      }
+      try {
+        const rr = await fetch("/api/runtime", { cache: "no-store", headers: authHeaders() });
+        renderRuntime(await rr.json());
+      } catch (error) {
+        // parameter panel stays on its placeholder
       }
       window.__CHARTS_READY__ = true;
     } catch (error) {

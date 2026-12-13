@@ -29,7 +29,7 @@ import json
 from pathlib import Path
 from collections import deque
 from typing import Optional, Set
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from nautilus_trader.adapters.okx import (
     OKX,
@@ -265,6 +265,9 @@ class EvidentialFilter:
 # ─── Vectorized Causal SMC Feature Engine ─────────────────────────────────────
 HALT_PATH = Path("/logs/halt.json")
 ROLLING_PATH = Path("/logs/rolling_results.json")
+RUNTIME_PATH = Path("/logs/runtime_state.json")
+EXIT_REASONS = ("STOP_LOSS", "TAKE_PROFIT_TP1", "TAKE_PROFIT_TP1_PARTIAL", "TAKE_PROFIT")
+RUNTIME_STATE: dict = {"symbols": {}, "exit_counts": {}, "updated_at": None}
 ROLLING_WINDOW = 20
 ROLLING_MIN_WIN = 0.50
 ROLLING_RESULTS: deque = deque(maxlen=ROLLING_WINDOW)
@@ -293,7 +296,7 @@ def trigger_global_halt(source: str) -> None:
     results = list(ROLLING_RESULTS)
     win_rate = sum(results) / len(results) if results else 0.0
     payload = {
-        "ts": pd.Timestamp.utcnow().isoformat(),
+        "ts": datetime.now(timezone.utc).isoformat(),
         "source": source,
         "window": len(results),
         "wins": int(sum(results)),
@@ -544,7 +547,72 @@ class SMCLiveStrategy(Strategy):
         self.winning_trades: int = 0
         self.realized_pnl: float = 0.0
         self.halted: bool = False
+        self.exit_counts: dict = {reason: 0 for reason in EXIT_REASONS}
+        self.last_signal: dict = {}
         STRATEGY_REGISTRY.append(self)
+        self._publish_runtime()
+
+    def _publish_runtime(self) -> None:
+        """Write the live parameters and exit-reason counts the dashboard reads."""
+        raw_sym = self.cfg.instrument_id.split(".")[0]
+        RUNTIME_STATE["symbols"][raw_sym] = {
+            "instrument": self.cfg.instrument_id,
+            "ct_val": self.cfg.ct_val,
+            "price_precision": self.cfg.price_precision,
+            "risk_pct": self.cfg.risk_pct,
+            "min_score": self.cfg.min_score,
+            "u_max": self.cfg.u_max,
+            "c_max": self.cfg.c_max,
+            "max_belief_min": 0.50,
+            "tp1_r": self.cfg.tp1_r,
+            "tp2_r": self.cfg.tp2_r,
+            "sl_atr_mult": 1.5,
+            "sl_floor_pct": 0.005,
+            "atr_fast": self.feats.atr_fast,
+            "atr_slow": self.feats.atr_slow,
+            "atr_ratio_min": self.feats.atr_ratio_min,
+            "atr_ratio_max": self.feats.atr_ratio_max,
+            "ema_fast": self.feats.ema_fast,
+            "ema_slow": self.feats.ema_slow,
+            "ema_trend": self.feats.ema_trend,
+            "vol_sma": self.feats.vol_sma,
+            "pullback_mult": self.feats.pullback_mult,
+            "score_weights": {
+                "trend": self.feats.w_trend,
+                "volume": self.feats.w_vol,
+                "clv": self.feats.w_clv,
+                "atr_regime": self.feats.w_atr,
+                "pullback": self.feats.w_pullback,
+            },
+            "entry_offset_atr": self.cfg.limit_offset_mult,
+            "use_market_order": self.cfg.use_market_order,
+            "max_pending_bars": self.cfg.max_pending_bars,
+            "max_loss_streak": self.cfg.max_loss_streak,
+            "cooldown_bars": getattr(self.cfg, "cooldown_bars", 48),
+            "max_concurrent_positions": 4,
+            "in_position": self.in_position,
+            "entry_price": self.entry_price,
+            "stop_loss": self.stop_loss,
+            "tp1_price": self.tp1_price,
+            "tp2_price": self.tp2_price,
+            "total_trades": self.total_trades,
+            "winning_trades": self.winning_trades,
+            "realized_pnl": self.realized_pnl,
+            "last_signal": self.last_signal,
+            "exit_counts": dict(self.exit_counts),
+        }
+        counts = {reason: 0 for reason in EXIT_REASONS}
+        for other in STRATEGY_REGISTRY:
+            for reason, n in getattr(other, "exit_counts", {}).items():
+                counts[reason] = counts.get(reason, 0) + n
+        RUNTIME_STATE["exit_counts"] = counts
+        RUNTIME_STATE["exit_total"] = sum(counts.values())
+        RUNTIME_STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
+        try:
+            RUNTIME_PATH.parent.mkdir(parents=True, exist_ok=True)
+            RUNTIME_PATH.write_text(json.dumps(RUNTIME_STATE, indent=2), encoding="utf-8")
+        except Exception as exc:
+            self.log.warning(f"[{raw_sym}] Runtime state write failed: {exc}")
 
     def on_start(self) -> None:
         if HALT_PATH.exists():
@@ -630,6 +698,7 @@ class SMCLiveStrategy(Strategy):
     def _on_heartbeat(self, event) -> None:
         raw_sym = self.cfg.instrument_id.split(".")[0]
         iid = InstrumentId.from_str(self.cfg.instrument_id)
+        self._publish_runtime()
         try:
             # 孤儿仓位自愈与强同步检查 (Watchdog Reconciliation)
             net_pos = self.portfolio.net_position(iid)
@@ -751,6 +820,17 @@ class SMCLiveStrategy(Strategy):
         elif score_short >= self.cfg.min_score and score_short > score_long:
             direction = -1
             score = score_short
+
+        self.last_signal = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "score_long": round(float(score_long), 2),
+            "score_short": round(float(score_short), 2),
+            "atr": round(float(atr), 4),
+            "atr_ratio": round(float(feat["atr_ratio"]), 4),
+            "direction": "LONG" if direction == 1 else ("SHORT" if direction == -1 else "FLAT"),
+            "score": round(float(score), 2),
+        }
+        self._publish_runtime()
 
         if direction == 0:
             return
@@ -919,6 +999,11 @@ class SMCLiveStrategy(Strategy):
             )
             self.realized_pnl += pnl
             self._record_rolling(pnl)
+            reason = getattr(self, "_pending_exit_reason", None)
+            if reason in self.exit_counts:
+                self.exit_counts[reason] += 1
+            self._pending_exit_reason = None
+            self._publish_runtime()
             if getattr(self, "_pending_exit_partial", False):
                 self._pending_exit_partial = False
                 self.tp1_filled = True
@@ -1022,6 +1107,7 @@ class SMCLiveStrategy(Strategy):
             )
             self.pending_exit_order_id = order.client_order_id
             self._pending_exit_partial = is_partial
+            self._pending_exit_reason = exit_reason
             self.submit_order(order)
             self.log.info(
                 f"[{raw_sym}] Submitting REDUCE_ONLY EXIT order ({exit_reason}): "
