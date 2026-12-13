@@ -6,6 +6,10 @@
 > 涨/跌分组 Fisher p=0.074）。滚动胜率 WR20 与 1d/3.5d 趋势的强负相关（r=−0.67/−0.54）
 > 受 20 笔重叠窗口、序列自相关与共同趋势影响，**不能作为显著预测关系的证据**。
 > 本目录记录一次会话中的探索过程与可复核产物，供后续研究，不作为交易信号或参数依据。
+>
+> **全样本复核（2026-12-13 追加）**：9,730 笔 BTC/ETH 回测样本上，demo 的强相关**未复现**
+> （重叠口径 r=−0.05，非重叠 r=0.000；单笔 OR≈1），按趋势过滤不改善胜率或净盈亏。
+> 详见 [`FULLSAMPLE_VALIDATION.md`](FULLSAMPLE_VALIDATION.md)。
 
 本记录对应 2026-12-13 会话：先对 OKX 模拟盘日志画权益/胜率图，再引入 `W:\database` 的
 CMC20 15m 指数，考察同一区间、同一时间框架（15m）以及 1d、3.5d 前价格趋势与策略滚动胜率的相关性。
@@ -161,6 +165,13 @@ CMC20 15m 指数，考察同一区间、同一时间框架（15m）以及 1d、3
 | `charts/cmc20_correlation_matrix.svg` | 相关性矩阵热图 |
 | `data/cmc20_winrate_trades.csv` | 逐笔对齐明细（收盘特征 + 入场特征 + WR20） |
 | `data/trades_cmc20_join.csv` | 平仓/入场时间与单笔盈亏 |
+| `FULLSAMPLE_VALIDATION.md` | 全样本深度验证报告（9,730 笔） |
+| `validate_fullsample.py` | 全样本统计复现脚本 |
+| `charts/fullsample_quintiles.svg` | 全样本分位胜率 + 95% CI |
+| `charts/fullsample_monthly.svg` | 月度趋势与胜率 |
+| `charts/fullsample_filter.svg` | 按趋势过滤的累计净盈亏 |
+| `data/fullsample_cmc20_joined.csv` | 全样本逐笔对齐（BTC/ETH） |
+| `data/monthly_wr_trend.csv` / `data/daily_wr_trend.csv` | 月度 / 日度聚合 |
 
 ## 8. 复现要点
 
@@ -169,3 +180,16 @@ CMC20 15m 指数，考察同一区间、同一时间框架（15m）以及 1d、3
 3. 交易时点用 `merge_asof(..., direction="backward")` 对齐到最近已收盘 bar，超过数据末端的交易剔除；
 4. 相关性与 bootstrap：`scipy.stats.pearsonr/spearmanr/fisher_exact`，10 笔移动块、4000 次重采样；
 5. 图表为纯 SVG（无脚本），颜色使用主题变量并提供静态回退色。
+
+## 9. 全样本复核（追加，2026-12-13）
+
+对 `FULLSAMPLE_VALIDATION.md` 的摘要：
+
+- 样本：BTC/ETH 回测 9,730 笔，2024-01-04 → 2026-10-13，基准胜率 53.96%；
+- 单笔：`win~r1d` r=+0.001（p=0.94），logit OR=1.0003（p=0.98）；`win~r35` r=−0.007（p=0.47）；
+- 滚动：WR20 重叠 r=−0.051，**非重叠（每 20 笔）r=0.000**；WR100 非重叠 r=+0.14（p=0.17）；
+- 过滤：涨/跌分组胜率 53.68% vs 54.25%，差 −0.58pp，95%CI [−3.09, +1.90]；
+- 月度：r=−0.158（p=0.37）；日频 NW 斜率 −0.047pp/1pp（p=0.89）；
+- 唯一线索：CMC20 波动率系数 p=0.085，未过 5%，仅列为下一轮假设。
+
+**修订**：原 demo 的 −0.67 降级为小样本 / 重叠窗口的局部现象，不作为可交易关系。
