@@ -130,7 +130,11 @@ volume 抓取缺口、运行时 ATR 标度（约为归档 1.1×）、以及 15m 
 - 复合过滤把净亏损从 -107,189 收窄到 -7,291，胜率仅 39.9%→41.0%，**仍未达 55% 门禁**；
 - 近 20 笔滚动胜率 45% → 触发停机规则；再训练门禁不通过。
 
-完整报告：[`research/FACTOR_RESEARCH_REPORT.md`](research/FACTOR_RESEARCH_REPORT.md)。
+单轮新因子挖掘（qlib Alpha158 风格）：仅 `VMA5` 通过 IS 初筛（AUC 0.528），但 OOS AUC **0.499**；
+按 IS 80 分位过滤后 IS 47.6%、OOS 44.5%，**55/55 门禁不通过**。
+
+完整报告：[`research/FACTOR_RESEARCH_REPORT.md`](research/FACTOR_RESEARCH_REPORT.md)；
+挖掘脚本：[`research/factor_mining.py`](research/factor_mining.py)。
 监控与再训练门禁：[`research/monitor_guard.py`](research/monitor_guard.py)（20 笔 <50% 停机；IS/OOS ≥55% 才允许复机）。
 
 ---

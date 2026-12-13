@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versioning: SemVer.
 
+## [4.2.0] — 2026-12-13
+
+### Added
+- qlib Alpha158 风格的 30+ 因子单轮挖掘（IS 2024-01..2025-06，OOS 2025-07..2026-12）。
+- 因子 AUC/IC 评估、IS 80 分位过滤、IS/OOS 55/55 门禁检验。
+- `research/factor_mining.py`、`mined_factors.csv`、`mining_report.md`。
+
+### Findings
+- 仅 `VMA5` 通过 IS AUC 初筛（0.528），OOS AUC 0.499，无样本外区分度。
+- 过滤后 IS 47.6%、OOS 44.5%，未通过 55/55 门禁。
+- 单轮挖掘不足；需要多轮 RD-Agent/AlphaGPT 搜索与新数据源。
+
 ## [4.1.0] — 2026-12-13
 
 ### Added

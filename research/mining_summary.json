@@ -1,0 +1,27 @@
+{
+  "selected_factors": [
+    {
+      "factor": "VMA5",
+      "auc_is": 0.5276,
+      "auc_oos": 0.4988,
+      "dir": 1
+    }
+  ],
+  "threshold_is_80pct": 0.6538375621437614,
+  "baseline": {
+    "n_is": 3703,
+    "is_win": 0.4016,
+    "n_oos": 3673,
+    "oos_win": 0.3967
+  },
+  "baseline_oos_win": 0.3961,
+  "filtered": {
+    "n_is": 725,
+    "is_win": 0.4759,
+    "n_oos": 749,
+    "oos_win": 0.4446
+  },
+  "filtered_oos_win": 0.4224,
+  "filtered_trades": 1474,
+  "pass_55_55": false
+}
