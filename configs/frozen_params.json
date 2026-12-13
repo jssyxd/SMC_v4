@@ -1,0 +1,45 @@
+{
+  "version": "v4.1.0-dirichlet-pretrained-0.30",
+  "atr_fast": 14,
+  "atr_slow": 50,
+  "atr_ratio_min": 0.45,
+  "atr_ratio_max": 2.0,
+  "ema_fast": 20,
+  "ema_slow": 50,
+  "ema_trend": 96,
+  "vol_sma": 20,
+  "pullback_mult": 0.5,
+  "entry_offset_atr": 0.2,
+  "sl_atr_mult": 1.5,
+  "sl_floor_pct": 0.005,
+  "tp1_r": 1.5,
+  "tp2_r": 2.0,
+  "tp1_partial": 0.5,
+  "breakeven_after_tp1": true,
+  "u_max": 0.3,
+  "c_max": 0.3,
+  "max_belief_min": 0.5,
+  "risk_pct": 0.01,
+  "max_concurrent_positions": 4,
+  "max_loss_streak": 3,
+  "cooldown_bars": 48,
+  "max_pending_bars": 3,
+  "min_score": {
+    "BTC-USDT-SWAP": 60.0,
+    "ETH-USDT-SWAP": 60.0,
+    "SOL-USDT-SWAP": 58.0,
+    "BNB-USDT-SWAP": 60.0
+  },
+  "ct_val": {
+    "BTC-USDT-SWAP": 0.01,
+    "ETH-USDT-SWAP": 0.1,
+    "SOL-USDT-SWAP": 1.0,
+    "BNB-USDT-SWAP": 0.01
+  },
+  "price_precision": {
+    "BTC-USDT-SWAP": 1,
+    "ETH-USDT-SWAP": 2,
+    "SOL-USDT-SWAP": 2,
+    "BNB-USDT-SWAP": 1
+  }
+}
