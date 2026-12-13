@@ -15,7 +15,7 @@ Engineering Invariants & Problem Fixes:
 4. Cross-Asset Risk Coordination:
    - PortfolioCoordinator caps concurrent active positions across BTC, ETH, SOL, BNB to 2, preventing market-wide beta dumps.
 5. Dirichlet Uncertainty Volatility Filter:
-   - Bayesian Subjective Logic Gate (u <= 0.35, C < 0.40) to filter noisy/conflicted chop regimes.
+   - Bayesian Subjective Logic Gate (u <= 0.30, C < 0.30) to filter noisy/conflicted chop regimes.
 6. Instant Cold-Start Warmup:
    - Auto-bootstraps 60 historical 15m bars from OKX REST API upon startup, making features immediately ready without waiting hours.
 """
@@ -231,7 +231,7 @@ class EvidentialFilter:
     Conservation: b_long + b_short + b_neutral + u == 1.0
     """
 
-    def __init__(self, u_max: float = 0.35, c_max: float = 0.40):
+    def __init__(self, u_max: float = 0.30, c_max: float = 0.30):
         self.u_max = u_max
         self.c_max = c_max
 
@@ -350,6 +350,12 @@ class SMCFeatures:
         ema_trend: int = 96,
         atr_ratio_min: float = 0.45,
         atr_ratio_max: float = 2.00,
+        pullback_mult: float = 0.5,
+        w_trend: float = 30.0,
+        w_vol: float = 25.0,
+        w_clv: float = 15.0,
+        w_atr: float = 15.0,
+        w_pullback: float = 15.0,
     ):
         self.atr_fast = atr_fast
         self.atr_slow = atr_slow
@@ -359,6 +365,12 @@ class SMCFeatures:
         self.ema_trend = ema_trend
         self.atr_ratio_min = atr_ratio_min
         self.atr_ratio_max = atr_ratio_max
+        self.pullback_mult = pullback_mult
+        self.w_trend = w_trend
+        self.w_vol = w_vol
+        self.w_clv = w_clv
+        self.w_atr = w_atr
+        self.w_pullback = w_pullback
 
         maxlen = max(atr_slow, ema_slow, vol_sma, ema_trend) + 25
         self.opens: deque = deque(maxlen=maxlen)
@@ -441,32 +453,32 @@ class SMCFeatures:
 
         # 1. Pure Trend Filter (30 pts - Occam test without slope constraint)
         if c > ema_f > ema_s and c > ema_t:
-            score_long += 30.0
+            score_long += self.w_trend
         elif c < ema_f < ema_s and c < ema_t:
-            score_short += 30.0
+            score_short += self.w_trend
 
         # 2. Volume Spike & Expansion (25 pts)
         if vol_spike:
             if is_bull_candle and body > 0.30 * rng:
-                score_long += 25.0
+                score_long += self.w_vol
             elif (not is_bull_candle) and body > 0.30 * rng:
-                score_short += 25.0
+                score_short += self.w_vol
         # 3. Close Location Pressure (15 pts - Occam pure CLV test)
         if clv > 0.35:
-            score_long += 15.0
+            score_long += self.w_clv
         elif clv < -0.35:
-            score_short += 15.0
+            score_short += self.w_clv
 
         # 4. Volatility Regime Filter (15 pts)
         atr_ratio = atr_f / (atr_s + 1e-9)
         if self.atr_ratio_min <= atr_ratio <= self.atr_ratio_max:
-            score_long += 15.0
-            score_short += 15.0
+            score_long += self.w_atr
+            score_short += self.w_atr
         # 5. EMA Support / Resistance Pullback Test (15 pts)
-        if is_bull_candle and abs(l - ema_f) / (atr_f + 1e-9) < 0.5:
-            score_long += 15.0
-        elif (not is_bull_candle) and abs(h - ema_f) / (atr_f + 1e-9) < 0.5:
-            score_short += 15.0
+        if is_bull_candle and abs(l - ema_f) / (atr_f + 1e-9) < self.pullback_mult:
+            score_long += self.w_pullback
+        elif (not is_bull_candle) and abs(h - ema_f) / (atr_f + 1e-9) < self.pullback_mult:
+            score_short += self.w_pullback
         return {
             "close": c,
             "high": h,
@@ -1062,8 +1074,8 @@ def main() -> None:
         strat_cfg.price_precision = prec
         strat_cfg.risk_pct = 0.01           # 日志实测: 单笔 1.0% 自由保证金风险
         strat_cfg.min_score = score         # 日志实测: BTC/ETH/BNB 60.0, SOL 58.0
-        strat_cfg.u_max = 0.35              # 日志门控: u <= 0.35
-        strat_cfg.c_max = 0.40              # 日志门控: C < 0.40 (日志出现 C=0.400 放行)
+        strat_cfg.u_max = 0.30              # 预训练门控 u <= 0.30
+        strat_cfg.c_max = 0.30              # 预训练门控 C < 0.30
         strat_cfg.tp1_r = 1.5               # IF-1b: TP1 平 50% + 剩余仓位保本
         strat_cfg.tp2_r = 2.0               # 日志实测: 127 笔开仓 TP2 恒为 2.0R
         strat_cfg.max_loss_streak = 3
