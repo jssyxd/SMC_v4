@@ -108,3 +108,10 @@ git clone https://github.com/imbue-bit/AlphaGPT
 ### AlphaGPT
 - 已通过 `https://ghfast.top/https://github.com/imbue-bit/AlphaGPT.git` 克隆到 `/opt/AlphaGPT`。
 - 依赖（torch 等）正在 `/opt/alphagpt` 安装；尚未运行。
+
+### AlphaGPT 安装完成（2026-12-13）
+- 克隆：`https://ghfast.top/https://github.com/imbue-bit/AlphaGPT.git` → `/opt/AlphaGPT`。
+- 依赖：`/opt/alphagpt`，torch **2.15.0**（CPU 可用）、numpy/pandas/loguru 等。
+- 验证：`from model_core import factors, ops, vm` 导入成功。
+- 限制：AlphaGPT 主流程依赖 Postgres/Birdeye/Solana RPC/Jupiter，且需 `best_meme_strategy.json`；
+  当前只完成安装与模块导入，未接链上数据管线。
