@@ -1,48 +1,44 @@
 {
-  "loops": [
+  "mapping_fixed": true,
+  "validation": {
+    "baseline_IC": 0.021845926312840006,
+    "combined_IC": 0.003967,
+    "combined_RankIC": 0.03122
+  },
+  "gate_definition": "this round's factors, z-score composite, top quintile within each split, 11,032 backtest round trips",
+  "rounds": [
     {
-      "loop": 1,
-      "IC": 0.021845926312840006,
-      "ICIR": 0.036841881919542074,
-      "RankIC": 0.01997382292002592,
-      "RankICIR": 0.03303909524835797,
-      "n_expressions": 20,
-      "gate": {
-        "is_win": 0.3987,
-        "oos_win": 0.4324,
-        "pass_55_55": false
-      },
-      "note": "same rendered 20-feature Alpha158 block; new factors not evaluated (mapping bug)"
+      "round": 1,
+      "n_factors": 4,
+      "IC": 0.003097599761014949,
+      "RankIC": 0.015440436435115952,
+      "is_win": 0.629951690821256,
+      "oos_win": 0.597478176527643,
+      "n_is": 1035,
+      "n_oos": 1031,
+      "pass_55_55": true
     },
     {
-      "loop": 2,
-      "IC": 0.021845926312840006,
-      "ICIR": 0.036841881919542074,
-      "RankIC": 0.01997382292002592,
-      "RankICIR": 0.03303909524835797,
-      "n_expressions": 20,
-      "gate": {
-        "is_win": 0.3987,
-        "oos_win": 0.4324,
-        "pass_55_55": false
-      },
-      "note": "same rendered 20-feature Alpha158 block; new factors not evaluated (mapping bug)"
+      "round": 2,
+      "n_factors": 8,
+      "IC": 0.03092322887035639,
+      "RankIC": 0.034910720520804434,
+      "is_win": 0.597029702970297,
+      "oos_win": 0.5876591576885406,
+      "n_is": 1010,
+      "n_oos": 1021,
+      "pass_55_55": true
     },
     {
-      "loop": 3,
-      "IC": 0.021845926312840006,
-      "ICIR": 0.036841881919542074,
-      "RankIC": 0.01997382292002592,
-      "RankICIR": 0.03303909524835797,
-      "n_expressions": 20,
-      "gate": {
-        "is_win": 0.3987,
-        "oos_win": 0.4324,
-        "pass_55_55": false
-      },
-      "note": "same rendered 20-feature Alpha158 block; new factors not evaluated (mapping bug)"
+      "round": 3,
+      "n_factors": 8,
+      "IC": 0.03719728855545167,
+      "RankIC": 0.052334513355036354,
+      "is_win": 0.6268656716417911,
+      "oos_win": 0.5968688845401174,
+      "n_is": 1005,
+      "n_oos": 1022,
+      "pass_55_55": true
     }
-  ],
-  "distinct_feature_sets": 1,
-  "caveat": "RD-Agent feedback line 13667: the rendered config used the stale 20-feature RESI/WVMA/RSQR/CORR list, not the five proposed factors. Per-loop IC is therefore identical and not attributable to the new factors."
+  ]
 }

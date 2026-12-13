@@ -1,0 +1,32 @@
+[
+  {
+    "parquet": "/opt/rdrun_auto5/git_ignore_folder/RD-Agent_workspace/abfdf857e89b4e30867aac1246a3026f/combined_factors_df.parquet",
+    "n_factors": 4,
+    "n_selected": 2066,
+    "n_is": 1035,
+    "n_oos": 1031,
+    "is_win": 0.629951690821256,
+    "oos_win": 0.597478176527643,
+    "pass_55_55": true
+  },
+  {
+    "parquet": "/opt/rdrun_auto5/git_ignore_folder/RD-Agent_workspace/c0fa67af96fb4d458277382267a73272/combined_factors_df.parquet",
+    "n_factors": 8,
+    "n_selected": 2031,
+    "n_is": 1010,
+    "n_oos": 1021,
+    "is_win": 0.597029702970297,
+    "oos_win": 0.5876591576885406,
+    "pass_55_55": true
+  },
+  {
+    "parquet": "/opt/rdrun_auto5/git_ignore_folder/RD-Agent_workspace/f7efcf6c7f3441fa95e11401f1bf95e6/combined_factors_df.parquet",
+    "n_factors": 8,
+    "n_selected": 2027,
+    "n_is": 1005,
+    "n_oos": 1022,
+    "is_win": 0.6268656716417911,
+    "oos_win": 0.5968688845401174,
+    "pass_55_55": true
+  }
+]
