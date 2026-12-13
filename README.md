@@ -135,6 +135,9 @@ volume 抓取缺口、运行时 ATR 标度（约为归档 1.1×）、以及 15m 
 | v3.4 | IF 矩阵：TP1 全额 / 半仓 / 取消冷却 | TP1 半仓最优；冷却显著降低回撤 |
 | **v4.0** | **保留 IF-1b + 冷却 + 1.5/0.50** | **当前交付** |
 
+> 每次实验的假设、结果与决策依据见 [`docs/OPTIMIZATION_LOG.md`](docs/OPTIMIZATION_LOG.md)；
+> 数据契约见 [`docs/DATA_GOVERNANCE.md`](docs/DATA_GOVERNANCE.md)。
+
 ---
 
 ## 6. 目录结构
