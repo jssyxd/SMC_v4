@@ -292,6 +292,42 @@ python make_report.py
 
 压 TP 换胜率的完整教训和数据见 [`docs/LESSONS_TP_FITTING.md`](LESSONS_TP_FITTING.md)。
 
-## 10. 许可
+
+## 10. 看板部署
+
+### 10.1 从 GitHub 导入
+
+Vercel 控制台新建项目，导入 `jssyxd/SMC_v4`，Root Directory 填 `dashboard`。
+
+框架预设选 Other，Build Command 留空，Output Directory 留空。`dashboard/vercel.json` 已声明无构建，`api/` 下的函数会被识别为 Vercel Serverless Function。
+
+### 10.2 环境变量
+
+Settings → Environment Variables，加两个变量，Production 和 Preview 都勾。
+
+| 变量 | 值 | 说明 |
+|---|---|---|
+| `SNAPSHOT_URL` | `http://45.124.64.89:8787` | VPS 快照服务地址，函数从服务端调用它 |
+| `SNAPSHOT_TOKEN` | 见下 | 快照服务的 Bearer token |
+
+`SNAPSHOT_TOKEN` 在 VPS 的 `/opt/nautilus/snapshot.env`，本地副本在 `dashboard/snapshot.env`（已 gitignore）。值形如 `SNAPSHOT_TOKEN=<64 位十六进制>`。只填等号后面那段，不要带 `SNAPSHOT_TOKEN=` 前缀。
+
+这个 token 只授权读取快照接口。OKX 私钥留在 VPS，不会进 Vercel。
+
+### 10.3 部署后验证
+
+```bash
+curl -H "Authorization: Bearer <token>" https://<你的域名>/api/status
+```
+
+返回 JSON 即为正常。页面在根路径，四个接口分别是 `/api/status`、`/api/history`、`/api/daily`、`/api/runtime`。
+
+### 10.4 参数面板的数据来源
+
+面板上的每个参数和退出原因占比都来自交易程序写出的 `/opt/nautilus/logs/runtime_state.json`，由 `SMCLiveStrategy._publish_runtime()` 写入，Vercel 函数只做转发。看板不自己计算任何策略参数。
+
+`/api/runtime` 读不到文件时返回空结构，页面显示“交易程序尚未上报运行参数”，不会填占位数字。
+
+## 11. 许可
 
 内部研究项目，未授权不得用于对外募资或代客交易。
