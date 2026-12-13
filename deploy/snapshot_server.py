@@ -2,8 +2,14 @@
 """Read-only OKX demo snapshot API for the Vercel dashboard.
 
 The OKX key is IP-whitelisted to this host, so Vercel cannot call OKX directly.
-This service runs on the host, signs the OKX requests, and exposes one GET
-endpoint behind a bearer token. It never accepts trading actions.
+This service runs on the host, signs the OKX requests, and exposes read-only
+endpoints behind a bearer token. It never accepts trading actions.
+
+Endpoints:
+  GET /health    liveness, no auth
+  GET /status    current balances, positions, pending orders, fills
+  GET /history   sampled equity series and drawdown
+  GET /daily     realized daily PnL from account bills
 """
 
 import base64
@@ -11,17 +17,24 @@ import hashlib
 import hmac
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 TOKEN = os.environ.get("SNAPSHOT_TOKEN", "")
 PORT = int(os.environ.get("SNAPSHOT_PORT", "8787"))
 OKX = "https://www.okx.com"
 CACHE_TTL = 2.0
+HISTORY_PATH = Path("/opt/nautilus/equity_history.jsonl")
+SAMPLE_SECONDS = 60
+
 _CACHE = {"ts": 0.0, "body": None}
+_HIST_LOCK = threading.Lock()
+_LAST_APPEND = 0.0
 
 PATHS = {
     "balance": "/api/v5/account/balance",
@@ -54,6 +67,31 @@ def _get(path: str):
     req = urllib.request.Request(OKX + path, headers=headers)
     with urllib.request.urlopen(req, timeout=12) as resp:
         return json.loads(resp.read().decode())
+
+
+def _append_history(point: dict) -> None:
+    global _LAST_APPEND
+    now = time.time()
+    with _HIST_LOCK:
+        if now - _LAST_APPEND < SAMPLE_SECONDS - 1:
+            return
+        _LAST_APPEND = now
+        try:
+            HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+            with HISTORY_PATH.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(point) + "\n")
+        except Exception:
+            pass
+
+
+def _load_last_append() -> float:
+    try:
+        if HISTORY_PATH.exists():
+            last = HISTORY_PATH.read_text(encoding="utf-8").strip().splitlines()[-1]
+            return datetime.fromisoformat(json.loads(last)["ts"]).timestamp()
+    except Exception:
+        pass
+    return 0.0
 
 
 def _snapshot() -> dict:
@@ -109,7 +147,7 @@ def _snapshot() -> dict:
         for f in fills.get("data", [])
     ]
     upl = sum(float(p.get("upl") or 0) for p in pos_rows)
-    return {
+    snap = {
         "ts": datetime.now(timezone.utc).isoformat(),
         "balance": {
             "total_eq": data.get("totalEq"),
@@ -127,6 +165,77 @@ def _snapshot() -> dict:
             "fills": len(fill_rows),
         },
     }
+    _append_history({
+        "ts": snap["ts"],
+        "eq": float(snap["balance"]["usdt_eq"] or 0),
+        "upl": snap["balance"]["upl"],
+        "total_eq": float(snap["balance"]["total_eq"] or 0),
+    })
+    return snap
+
+
+def _history() -> dict:
+    points = []
+    try:
+        if HISTORY_PATH.exists():
+            for line in HISTORY_PATH.read_text(encoding="utf-8").splitlines():
+                try:
+                    points.append(json.loads(line))
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    points = points[-2000:]
+    peak = None
+    max_dd = 0.0
+    for p in points:
+        eq = float(p.get("eq") or 0)
+        peak = eq if peak is None else max(peak, eq)
+        if peak:
+            max_dd = min(max_dd, eq / peak - 1)
+    initial = float(points[0]["eq"]) if points else None
+    current = float(points[-1]["eq"]) if points else None
+    return {
+        "points": points,
+        "initial": initial,
+        "current": current,
+        "max_drawdown": max_dd,
+        "total_return": (current / initial - 1) if initial else None,
+    }
+
+
+def _daily() -> dict:
+    """Daily PnL from the sampled equity curve: day-over-day change in USDT equity."""
+    points = _history()["points"]
+    if not points:
+        return {"days": [], "total": 0.0, "source": "equity history"}
+    by_day = {}
+    for p in points:
+        day = p["ts"][:10]
+        by_day[day] = float(p["eq"])
+    days = []
+    prev = None
+    for day in sorted(by_day):
+        eq = by_day[day]
+        pnl = None if prev is None else eq - prev
+        days.append({"date": day, "pnl": round(pnl, 4) if pnl is not None else 0.0,
+                     "equity": round(eq, 4)})
+        prev = eq
+    return {
+        "days": days,
+        "total": round(sum(d["pnl"] for d in days), 4),
+        "source": "equity history",
+        "note": "day-over-day USDT equity change; first day is baseline only",
+    }
+
+
+def _sampler() -> None:
+    while True:
+        time.sleep(SAMPLE_SECONDS)
+        try:
+            _snapshot()
+        except Exception:
+            pass
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -138,32 +247,46 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _authorized(self) -> bool:
+        auth = self.headers.get("Authorization", "")
+        return bool(TOKEN) and hmac.compare_digest(auth, f"Bearer {TOKEN}")
+
     def do_GET(self):
         if self.path == "/health":
             self._send(200, b'{"ok":true}')
             return
-        if self.path != "/status":
-            self._send(404, b'{"error":"not found"}')
-            return
-        auth = self.headers.get("Authorization", "")
-        if not TOKEN or not hmac.compare_digest(auth, f"Bearer {TOKEN}"):
+        if not self._authorized():
             self._send(401, b'{"error":"unauthorized"}')
             return
-        if _CACHE["body"] is not None and time.time() - _CACHE["ts"] < CACHE_TTL:
-            self._send(200, _CACHE["body"])
+        if self.path == "/status":
+            if _CACHE["body"] is not None and time.time() - _CACHE["ts"] < CACHE_TTL:
+                self._send(200, _CACHE["body"])
+                return
+            try:
+                body = json.dumps(_snapshot(), ensure_ascii=False).encode()
+                _CACHE.update(ts=time.time(), body=body)
+                self._send(200, body)
+            except urllib.error.HTTPError as exc:
+                self._send(502, json.dumps({"error": f"okx {exc.code}", "body": exc.read().decode(errors="ignore")}).encode())
+            except Exception as exc:
+                self._send(502, json.dumps({"error": str(exc)}).encode())
             return
-        try:
-            body = json.dumps(_snapshot(), ensure_ascii=False).encode()
-            _CACHE.update(ts=time.time(), body=body)
-            self._send(200, body)
-        except urllib.error.HTTPError as exc:
-            self._send(502, json.dumps({"error": f"okx {exc.code}", "body": exc.read().decode(errors="ignore")}).encode())
-        except Exception as exc:
-            self._send(502, json.dumps({"error": str(exc)}).encode())
+        if self.path == "/history":
+            self._send(200, json.dumps(_history(), ensure_ascii=False).encode())
+            return
+        if self.path == "/daily":
+            try:
+                self._send(200, json.dumps(_daily(), ensure_ascii=False).encode())
+            except Exception as exc:
+                self._send(502, json.dumps({"error": str(exc)}).encode())
+            return
+        self._send(404, b'{"error":"not found"}')
 
     def log_message(self, fmt, *args):
         pass
 
 
 if __name__ == "__main__":
+    _LAST_APPEND = _load_last_append()
+    threading.Thread(target=_sampler, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -52,7 +52,13 @@
     background: rgba(239,68,68,.08); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; font-size: 12px; }
   .banner.show { display: block; }
   footer { color: var(--muted); font-size: 11px; margin-top: 18px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  @media (max-width: 860px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+  .chart { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .chart .sec-head { border-bottom: 1px solid var(--line); }
+  .chart svg { width: 100%; height: 210px; display: block; }
+  .chart .axis { display: flex; justify-content: space-between; padding: 4px 14px 10px; color: var(--muted); font-size: 11px; }
+  @media (max-width: 860px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .charts { grid-template-columns: 1fr; } }
+
   @media (max-width: 520px) { .cards { grid-template-columns: 1fr; } .v { font-size: 20px; } }
 </style>
 </head>
@@ -82,6 +88,32 @@
     <div class="card"><div class="k">未实现盈亏</div><div class="v" id="upl" data-testid="upl">-</div><div class="s">USDT</div></div>
     <div class="card"><div class="k">持仓 / 挂单</div><div class="v" id="counts" data-testid="counts">-</div><div class="s">当前活动</div></div>
   </div>
+
+  <div class="cards">
+    <div class="card"><div class="k">初始权益</div><div class="v" id="init-eq" data-testid="init-eq">-</div><div class="s">采样起点</div></div>
+    <div class="card"><div class="k">累计收益</div><div class="v" id="total-ret" data-testid="total-ret">-</div><div class="s">相对采样起点</div></div>
+    <div class="card"><div class="k">最大回撤</div><div class="v" id="max-dd" data-testid="max-dd">-</div><div class="s">采样区间</div></div>
+    <div class="card"><div class="k">每日盈亏</div><div class="v" id="daily-pnl" data-testid="daily-pnl">-</div><div class="s">已实现，含手续费</div></div>
+  </div>
+
+  <div class="charts">
+    <section class="chart">
+      <div class="sec-head"><h2>策略绩效曲线</h2><span class="count" id="equity-range"></span></div>
+      <svg id="equity-chart" viewBox="0 0 1000 210" preserveAspectRatio="none"></svg>
+      <div class="axis"><span id="equity-start">-</span><span id="equity-end">-</span></div>
+    </section>
+    <section class="chart">
+      <div class="sec-head"><h2>回撤曲线</h2><span class="count" id="dd-range"></span></div>
+      <svg id="dd-chart" viewBox="0 0 1000 210" preserveAspectRatio="none"></svg>
+      <div class="axis"><span id="dd-start">-</span><span id="dd-end">-</span></div>
+    </section>
+  </div>
+
+  <section class="chart">
+    <div class="sec-head"><h2>每日盈亏</h2><span class="count" id="daily-range"></span></div>
+    <svg id="daily-chart" viewBox="0 0 1000 210" preserveAspectRatio="none"></svg>
+    <div class="axis"><span id="daily-start">-</span><span id="daily-end">-</span></div>
+  </section>
 
   <section>
     <div class="sec-head"><h2>持仓</h2><span class="count" id="pos-count"></span></div>
@@ -164,6 +196,82 @@
     tr.appendChild(td);
     tbody.appendChild(tr);
   };
+
+  function chartLine(id, values, color, fill) {
+    const svg = document.getElementById(id);
+    if (!values.length || values.every((v) => !Number.isFinite(v))) {
+      svg.innerHTML = '<text x="500" y="105" fill="#7f8ea5" text-anchor="middle" font-size="12">采样中</text>';
+      return;
+    }
+    const W = 1000, H = 210, pad = 20;
+    const min = Math.min(...values), max = Math.max(...values);
+    const span = (max - min) || 1;
+    const x = (i) => pad + i * (W - 2 * pad) / Math.max(1, values.length - 1);
+    const y = (v) => pad + (max - v) / span * (H - 2 * pad);
+    const pts = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+    let inner = "";
+    if (fill) inner += `<polygon fill="${fill}" points="${pad},${H - pad} ${pts} ${W - pad},${H - pad}"/>`;
+    inner += `<polyline fill="none" stroke="${color}" stroke-width="2" points="${pts}"/>`;
+    svg.innerHTML = inner;
+  }
+
+  function chartBars(id, values) {
+    const svg = document.getElementById(id);
+    if (!values.length) {
+      svg.innerHTML = '<text x="500" y="105" fill="#7f8ea5" text-anchor="middle" font-size="12">暂无数据</text>';
+      return;
+    }
+    const W = 1000, H = 210, pad = 20;
+    const min = Math.min(0, ...values), max = Math.max(0, ...values);
+    const span = (max - min) || 1;
+    const zero = pad + (max / span) * (H - 2 * pad);
+    const slot = (W - 2 * pad) / values.length;
+    const bw = Math.max(4, slot * 0.6);
+    let inner = `<line x1="${pad}" y1="${zero}" x2="${W - pad}" y2="${zero}" stroke="#2a3a50" stroke-width="1"/>`;
+    values.forEach((v, i) => {
+      const yv = pad + (max - v) / span * (H - 2 * pad);
+      const top = Math.min(yv, zero);
+      const h = Math.max(1, Math.abs(yv - zero));
+      const left = pad + i * slot + (slot - bw) / 2;
+      inner += `<rect x="${left.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${v >= 0 ? "#22c55e" : "#ef4444"}" opacity="0.85"/>`;
+    });
+    svg.innerHTML = inner;
+  }
+
+  function renderHistory(h) {
+    const points = h.points || [];
+    const eq = points.map((p) => Number(p.eq));
+    chartLine("equity-chart", eq, "#2dd4bf", "rgba(45,212,191,0.12)");
+    $("init-eq").textContent = h.initial != null ? fmt(h.initial) : "-";
+    $("total-ret").textContent = h.total_return != null ? pct(h.total_return) : "-";
+    $("total-ret").className = "v " + (Number(h.total_return) > 0 ? "up" : Number(h.total_return) < 0 ? "down" : "");
+    $("max-dd").textContent = h.max_drawdown != null ? pct(h.max_drawdown) : "-";
+    $("max-dd").className = "v " + (Number(h.max_drawdown) < 0 ? "down" : "");
+    $("equity-range").textContent = `${points.length} 点`;
+    $("equity-start").textContent = points.length ? ts(points[0].ts) : "-";
+    $("equity-end").textContent = points.length ? ts(points[points.length - 1].ts) : "-";
+
+    let peak = null;
+    const dd = eq.map((v) => {
+      peak = peak == null ? v : Math.max(peak, v);
+      return peak ? (v / peak - 1) * 100 : 0;
+    });
+    chartLine("dd-chart", dd, "#ef4444", "rgba(239,68,68,0.12)");
+    $("dd-range").textContent = dd.length ? `${Math.min(...dd).toFixed(2)}%` : "-";
+    $("dd-start").textContent = points.length ? ts(points[0].ts) : "-";
+    $("dd-end").textContent = points.length ? ts(points[points.length - 1].ts) : "-";
+  }
+
+  function renderDaily(d) {
+    const days = d.days || [];
+    const values = days.map((x) => Number(x.pnl));
+    chartBars("daily-chart", values);
+    $("daily-pnl").textContent = fmt(d.total);
+    $("daily-pnl").className = "v " + (Number(d.total) > 0 ? "up" : Number(d.total) < 0 ? "down" : "");
+    $("daily-range").textContent = `${days.length} 天`;
+    $("daily-start").textContent = days.length ? days[0].date : "-";
+    $("daily-end").textContent = days.length ? days[days.length - 1].date : "-";
+  }
 
   function render(data) {
     const b = data.balance || {};
@@ -250,6 +358,19 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       render(data);
+      try {
+        const hr = await fetch("/api/history", { cache: "no-store" });
+        renderHistory(await hr.json());
+      } catch (error) {
+        // charts stay on their placeholder when history is unavailable
+      }
+      try {
+        const dr = await fetch("/api/daily", { cache: "no-store" });
+        renderDaily(await dr.json());
+      } catch (error) {
+        // daily bars stay on their placeholder
+      }
+      window.__CHARTS_READY__ = true;
     } catch (error) {
       fail(error);
     } finally {

@@ -27,9 +27,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/", "/index.html"):
             self._send(200, (ROOT / "index.html").read_bytes())
             return
-        if self.path.startswith("/api/status"):
+        if self.path.startswith("/api/"):
             try:
-                req = urllib.request.Request(UPSTREAM, headers={"Authorization": f"Bearer {TOKEN}"})
+                upstream = "http://45.124.64.89:8787" + self.path[4:]
+                req = urllib.request.Request(upstream, headers={"Authorization": f"Bearer {TOKEN}"})
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     self._send(resp.status, resp.read(), "application/json")
             except Exception as exc:

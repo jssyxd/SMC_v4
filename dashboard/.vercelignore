@@ -2,3 +2,4 @@ snapshot.env
 serve_local.py
 deploy.sh
 .vercel
+deploy_temp.sh
