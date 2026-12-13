@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SMC v4 · OKX Demo Watch</title>
+<style>
+  :root {
+    --bg: #080b12; --panel: #101725; --panel2: #0c121d; --line: #1d2a3d;
+    --fg: #e6edf7; --muted: #7f8ea5; --accent: #2dd4bf;
+    --up: #22c55e; --down: #ef4444; --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 22px 18px 48px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+    padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 4px rgba(45,212,191,.12); }
+  h1 { font-size: 17px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .status { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+  .badge { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--accent); }
+  .badge.err { color: var(--down); border-color: rgba(239,68,68,.4); }
+  button { background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 11px; cursor: pointer; font-size: 12px; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 18px 0; }
+  .card { background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--line);
+    border-radius: 12px; padding: 14px 15px; }
+  .card .k { color: var(--muted); font-size: 12px; }
+  .card .v { font-size: 24px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .card .s { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  section { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px;
+    margin-top: 14px; overflow: hidden; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .sec-head h2 { font-size: 13px; margin: 0; letter-spacing: .4px; text-transform: uppercase; color: #c7d2e3; }
+  .sec-head .count { color: var(--muted); font-size: 12px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: right; padding: 10px 14px; border-bottom: 1px solid rgba(29,42,61,.6); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  tbody tr:hover { background: rgba(45,212,191,.04); }
+  .up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); }
+  .side { font-weight: 600; }
+  .empty { color: var(--muted); text-align: center; padding: 22px 14px; }
+  .banner { display: none; margin-top: 14px; padding: 10px 14px; border-radius: 10px;
+    background: rgba(239,68,68,.08); border: 1px solid rgba(239,68,68,.35); color: #fca5a5; font-size: 12px; }
+  .banner.show { display: block; }
+  footer { color: var(--muted); font-size: 11px; margin-top: 18px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  @media (max-width: 860px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .cards { grid-template-columns: 1fr; } .v { font-size: 20px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="dot"></div>
+      <div>
+        <h1>SMC v4 · OKX Demo Watch</h1>
+        <div class="sub">4-asset 15m · read-only account view</div>
+      </div>
+    </div>
+    <div class="status">
+      <span id="badge" class="badge" data-testid="status">LIVE</span>
+      <span>更新 <span id="updated" data-testid="last-update">-</span></span>
+      <span id="countdown" class="muted"></span>
+      <button id="refresh" type="button">刷新</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" data-testid="error-banner"></div>
+
+  <div class="cards">
+    <div class="card"><div class="k">USDT 权益</div><div class="v" id="usdt-eq" data-testid="usdt-eq">-</div><div class="s">可用 <span id="usdt-avail">-</span></div></div>
+    <div class="card"><div class="k">账户总权益</div><div class="v" id="total-eq" data-testid="total-eq">-</div><div class="s">含币本位资产估值</div></div>
+    <div class="card"><div class="k">未实现盈亏</div><div class="v" id="upl" data-testid="upl">-</div><div class="s">USDT</div></div>
+    <div class="card"><div class="k">持仓 / 挂单</div><div class="v" id="counts" data-testid="counts">-</div><div class="s">当前活动</div></div>
+  </div>
+
+  <section>
+    <div class="sec-head"><h2>持仓</h2><span class="count" id="pos-count"></span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>合约</th><th>方向</th><th>数量</th><th>开仓价</th><th>标记价</th><th>未实现盈亏</th><th>ROE</th><th>杠杆</th><th>保证金</th></tr></thead>
+        <tbody id="positions-body" data-testid="positions-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>挂单</h2><span class="count" id="order-count"></span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>合约</th><th>方向</th><th>类型</th><th>价格</th><th>数量</th><th>状态</th><th>时间</th></tr></thead>
+        <tbody id="orders-body" data-testid="orders-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>最近成交</h2><span class="count" id="fill-count"></span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>合约</th><th>方向</th><th>价格</th><th>数量</th><th>手续费</th><th>时间</th></tr></thead>
+        <tbody id="fills-body" data-testid="fills-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <span>OKX Demo · server-side signed snapshot · auto refresh 5s</span>
+    <span>仅只读展示，无下单权限</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  const REFRESH_MS = 5000;
+  let countdown = REFRESH_MS / 1000;
+  let timer = null;
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (value, digits = 2) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "-";
+    return n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  };
+  const pct = (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "-";
+    return `${(n * 100).toFixed(2)}%`;
+  };
+  const ts = (value) => {
+    if (!value) return "-";
+    const n = Number(value);
+    const d = Number.isFinite(n) ? new Date(n) : new Date(value);
+    if (Number.isNaN(d.getTime())) return "-";
+    return d.toLocaleString("zh-CN", { hour12: false });
+  };
+  const cell = (text, cls) => {
+    const td = document.createElement("td");
+    td.textContent = text;
+    if (cls) td.className = cls;
+    return td;
+  };
+  const row = (cells) => {
+    const tr = document.createElement("tr");
+    cells.forEach((c) => tr.appendChild(c));
+    return tr;
+  };
+  const empty = (tbody, text, cols) => {
+    tbody.replaceChildren();
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = cols;
+    td.className = "empty";
+    td.textContent = text;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  };
+
+  function render(data) {
+    const b = data.balance || {};
+    $("usdt-eq").textContent = fmt(b.usdt_eq);
+    $("usdt-avail").textContent = fmt(b.usdt_avail);
+    $("total-eq").textContent = fmt(b.total_eq);
+    $("upl").textContent = fmt(b.upl);
+    $("upl").className = "v " + (Number(b.upl) > 0 ? "up" : Number(b.upl) < 0 ? "down" : "");
+    $("counts").textContent = `${data.counts.positions} / ${data.counts.pending_orders}`;
+
+    const positions = data.positions || [];
+    const pbody = $("positions-body");
+    pbody.replaceChildren();
+    if (!positions.length) empty(pbody, "当前无持仓", 9);
+    positions.forEach((p) => {
+      const pos = Number(p.pos);
+      const upl = Number(p.upl);
+      pbody.appendChild(row([
+        cell(p.instId),
+        cell(pos >= 0 ? "LONG" : "SHORT", "side " + (pos >= 0 ? "up" : "down")),
+        cell(fmt(Math.abs(pos), 0)),
+        cell(fmt(p.avgPx)),
+        cell(fmt(p.markPx)),
+        cell(fmt(p.upl), upl > 0 ? "up" : upl < 0 ? "down" : ""),
+        cell(pct(p.uplRatio), upl > 0 ? "up" : upl < 0 ? "down" : ""),
+        cell(`${p.lever}x`),
+        cell(p.margin ? fmt(p.margin) : p.imr ? fmt(p.imr) : "-"),
+      ]));
+    });
+    $("pos-count").textContent = `${positions.length} 个`;
+
+    const orders = data.pending_orders || [];
+    const obody = $("orders-body");
+    obody.replaceChildren();
+    if (!orders.length) empty(obody, "当前无挂单", 7);
+    orders.forEach((o) => {
+      obody.appendChild(row([
+        cell(o.instId),
+        cell(o.side === "buy" || o.side === "sell" ? o.side.toUpperCase() : o.side),
+        cell(o.ordType),
+        cell(fmt(o.px)),
+        cell(fmt(o.sz, 0)),
+        cell(o.state),
+        cell(ts(o.cTime)),
+      ]));
+    });
+    $("order-count").textContent = `${orders.length} 个`;
+
+    const fills = data.fills || [];
+    const fbody = $("fills-body");
+    fbody.replaceChildren();
+    if (!fills.length) empty(fbody, "暂无成交", 6);
+    fills.forEach((f) => {
+      const side = f.side === "buy" || f.side === "sell" ? f.side.toUpperCase() : f.side;
+      fbody.appendChild(row([
+        cell(f.instId),
+        cell(side, side === "BUY" ? "up" : "down"),
+        cell(fmt(f.fillPx)),
+        cell(fmt(f.fillSz, 0)),
+        cell(fmt(f.fee, 4)),
+        cell(ts(f.fillTime)),
+      ]));
+    });
+    $("fill-count").textContent = `${fills.length} 笔`;
+
+    $("updated").textContent = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    $("badge").textContent = "LIVE";
+    $("badge").className = "badge";
+    $("banner").className = "banner";
+    window.__DASH_READY__ = true;
+  }
+
+  function fail(error) {
+    $("badge").textContent = "OFFLINE";
+    $("badge").className = "badge err";
+    $("banner").textContent = `数据刷新失败：${error}`;
+    $("banner").className = "banner show";
+    window.__DASH_ERROR__ = String(error);
+  }
+
+  async function load() {
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      render(data);
+    } catch (error) {
+      fail(error);
+    } finally {
+      countdown = REFRESH_MS / 1000;
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => {
+        countdown -= 1;
+        $("countdown").textContent = `${Math.max(0, countdown)}s`;
+        if (countdown <= 0) {
+          clearInterval(timer);
+          timer = null;
+          load();
+        }
+      }, 1000);
+    }
+  }
+
+  $("refresh").addEventListener("click", load);
+  load();
+})();
+</script>
+</body>
+</html>

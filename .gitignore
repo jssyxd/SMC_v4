@@ -17,3 +17,6 @@ reports/compare_*.csv
 .DS_Store
 Thumbs.db
 OKX and VPS api.txt
+dashboard/snapshot.env
+dashboard/.vercel
+.vercel
