@@ -26,6 +26,7 @@ import math
 import logging
 import urllib.request
 import json
+from pathlib import Path
 from collections import deque
 from typing import Optional, Set
 from datetime import timedelta
@@ -262,6 +263,80 @@ class EvidentialFilter:
 
 
 # ─── Vectorized Causal SMC Feature Engine ─────────────────────────────────────
+HALT_PATH = Path("/logs/halt.json")
+ROLLING_PATH = Path("/logs/rolling_results.json")
+ROLLING_WINDOW = 20
+ROLLING_MIN_WIN = 0.50
+ROLLING_RESULTS: deque = deque(maxlen=ROLLING_WINDOW)
+STRATEGY_REGISTRY: list = []
+
+
+def _load_rolling_results() -> None:
+    try:
+        if ROLLING_PATH.exists():
+            for value in json.loads(ROLLING_PATH.read_text(encoding="utf-8"))[-ROLLING_WINDOW:]:
+                ROLLING_RESULTS.append(int(value))
+    except Exception:
+        pass
+
+
+def _persist_rolling_results() -> None:
+    try:
+        ROLLING_PATH.write_text(json.dumps(list(ROLLING_RESULTS)), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def trigger_global_halt(source: str) -> None:
+    if HALT_PATH.exists():
+        return
+    results = list(ROLLING_RESULTS)
+    win_rate = sum(results) / len(results) if results else 0.0
+    payload = {
+        "ts": pd.Timestamp.utcnow().isoformat(),
+        "source": source,
+        "window": len(results),
+        "wins": int(sum(results)),
+        "win_rate": win_rate,
+        "reason": "20-trade rolling win rate below 50%",
+    }
+    try:
+        HALT_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    for strategy in list(STRATEGY_REGISTRY):
+        strategy.halted = True
+        iid = InstrumentId.from_str(strategy.cfg.instrument_id)
+        for order_id in (strategy.pending_entry_order_id, strategy.pending_exit_order_id):
+            if order_id is not None:
+                try:
+                    strategy.cancel_order(order_id)
+                except Exception:
+                    pass
+        try:
+            net = strategy.portfolio.net_position(iid)
+            net_val = float(net.as_double() if hasattr(net, "as_double") else net)
+            if abs(net_val) > 0:
+                strategy.submit_order(
+                    strategy.order_factory.market(
+                        instrument_id=iid,
+                        order_side=OrderSide.SELL if net_val > 0 else OrderSide.BUY,
+                        quantity=Quantity.from_int(int(abs(net_val))),
+                        reduce_only=True,
+                    )
+                )
+        except Exception as exc:
+            strategy.log.error(f"[{strategy.cfg.instrument_id}] HALT close failed: {exc}")
+        strategy.log.error(
+            f"[{strategy.cfg.instrument_id}] GLOBAL HALT: rolling {len(results)} win rate "
+            f"{win_rate:.2%} < {ROLLING_MIN_WIN:.0%}. Trading stopped, positions closed, "
+            f"halt file {HALT_PATH}.",
+        )
+
+
+_load_rolling_results()
+
+
 class SMCFeatures:
     """Vectorized online causal feature computation from 15-min OHLCV bars."""
 
@@ -449,8 +524,17 @@ class SMCLiveStrategy(Strategy):
         self.total_trades: int = 0
         self.winning_trades: int = 0
         self.realized_pnl: float = 0.0
+        self.halted: bool = False
+        STRATEGY_REGISTRY.append(self)
 
     def on_start(self) -> None:
+        if HALT_PATH.exists():
+            self.halted = True
+            self.log.error(
+                f"[{self.cfg.instrument_id}] HALT file {HALT_PATH} present. "
+                f"Refusing to start until retraining clears it."
+            )
+            return
         iid = InstrumentId.from_str(self.cfg.instrument_id)
         spec = BarSpecification(15, BarAggregation.MINUTE, PriceType.LAST)
         bar_type = BarType(iid, spec, AggregationSource.EXTERNAL)
@@ -572,6 +656,8 @@ class SMCLiveStrategy(Strategy):
             self.log.warning(f"[{raw_sym}] Heartbeat compute note: {e}")
 
     def on_bar(self, bar: Bar) -> None:
+        if self.halted:
+            return
         raw_sym = self.cfg.instrument_id.split(".")[0]
         o, h, l, c = float(bar.open), float(bar.high), float(bar.low), float(bar.close)
         try:
@@ -813,6 +899,7 @@ class SMCLiveStrategy(Strategy):
                 else (self.entry_price - fill_px) * fill_qty * self.cfg.ct_val
             )
             self.realized_pnl += pnl
+            self._record_rolling(pnl)
             if getattr(self, "_pending_exit_partial", False):
                 self._pending_exit_partial = False
                 self.tp1_filled = True
@@ -847,6 +934,14 @@ class SMCLiveStrategy(Strategy):
                 f"[{raw_sym}] >>> EXIT CONFIRMED ON_ORDER_FILLED: Closed at {fill_px:.2f} | "
                 f"Trade PnL={pnl:.2f} USDT | Total PnL={self.realized_pnl:.2f} USDT <<<"
             )
+
+    def _record_rolling(self, pnl: float) -> None:
+        ROLLING_RESULTS.append(1 if pnl > 0 else 0)
+        _persist_rolling_results()
+        if len(ROLLING_RESULTS) >= ROLLING_WINDOW:
+            rate = sum(ROLLING_RESULTS) / len(ROLLING_RESULTS)
+            if rate < ROLLING_MIN_WIN:
+                trigger_global_halt(self.cfg.instrument_id)
 
     def _manage_position(self, h: float, l: float, c: float) -> None:
         if self.pending_exit_order_id is not None:
