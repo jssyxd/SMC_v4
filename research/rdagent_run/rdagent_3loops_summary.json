@@ -1,0 +1,48 @@
+{
+  "loops": [
+    {
+      "loop": 1,
+      "IC": 0.021845926312840006,
+      "ICIR": 0.036841881919542074,
+      "RankIC": 0.01997382292002592,
+      "RankICIR": 0.03303909524835797,
+      "n_expressions": 20,
+      "gate": {
+        "is_win": 0.3987,
+        "oos_win": 0.4324,
+        "pass_55_55": false
+      },
+      "note": "same rendered 20-feature Alpha158 block; new factors not evaluated (mapping bug)"
+    },
+    {
+      "loop": 2,
+      "IC": 0.021845926312840006,
+      "ICIR": 0.036841881919542074,
+      "RankIC": 0.01997382292002592,
+      "RankICIR": 0.03303909524835797,
+      "n_expressions": 20,
+      "gate": {
+        "is_win": 0.3987,
+        "oos_win": 0.4324,
+        "pass_55_55": false
+      },
+      "note": "same rendered 20-feature Alpha158 block; new factors not evaluated (mapping bug)"
+    },
+    {
+      "loop": 3,
+      "IC": 0.021845926312840006,
+      "ICIR": 0.036841881919542074,
+      "RankIC": 0.01997382292002592,
+      "RankICIR": 0.03303909524835797,
+      "n_expressions": 20,
+      "gate": {
+        "is_win": 0.3987,
+        "oos_win": 0.4324,
+        "pass_55_55": false
+      },
+      "note": "same rendered 20-feature Alpha158 block; new factors not evaluated (mapping bug)"
+    }
+  ],
+  "distinct_feature_sets": 1,
+  "caveat": "RD-Agent feedback line 13667: the rendered config used the stale 20-feature RESI/WVMA/RSQR/CORR list, not the five proposed factors. Per-loop IC is therefore identical and not attributable to the new factors."
+}

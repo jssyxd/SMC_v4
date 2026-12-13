@@ -1,0 +1,92 @@
+[
+ {
+  "loop": 0,
+  "ic_blocks": [
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   },
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   },
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   }
+  ],
+  "n_ic_blocks": 3,
+  "n_feature_tables": 2,
+  "n_expressions_last": 20
+ },
+ {
+  "loop": 1,
+  "ic_blocks": [
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   },
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   },
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   },
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   }
+  ],
+  "n_ic_blocks": 4,
+  "n_feature_tables": 2,
+  "n_expressions_last": 20
+ },
+ {
+  "loop": 2,
+  "ic_blocks": [
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   },
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   },
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   },
+   {
+    "IC": "np.float64(0.021845926312840006)",
+    "ICIR": "np.float64(0.036841881919542074)",
+    "RankIC": "np.float64(0.01997382292002592)",
+    "RankICIR": "np.float64(0.03303909524835797)"
+   }
+  ],
+  "n_ic_blocks": 4,
+  "n_feature_tables": 2,
+  "n_expressions_last": 20
+ }
+]
