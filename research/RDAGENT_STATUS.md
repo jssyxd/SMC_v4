@@ -86,3 +86,25 @@ git clone https://github.com/imbue-bit/AlphaGPT
 - qlib 数据：`/root/.qlib/qlib_data/cn_data -> /mnt/c/Users/da/.qlib/qlib_data/crypto4`；
 - 模板：`market: crypto4`、`benchmark: BTCUSDT`、`topk: 2`；
 - LLM：MiniMax M3.1 Flash（chat）；embedding 用本地 stub（Gemini/OpenRouter 在 WSL 代理下 TLS 被 reset）。
+
+---
+
+## 2026-12-13 截面信号修复与 55/55 门禁
+
+### 修复
+- 去掉 `CSZScoreNorm`（4 标的截面 z-score 会把 label 压成噪声）；
+- LGBM 从 `depth=8/leaves=210/l2=580` 改为 `depth=4/leaves=15/l2=1`。
+- 结果：预测不再恒定，**IC=0.0218，Rank IC=0.0200**（修复前为 nan）。
+
+### 55/55 门禁（RD-Agent 20 因子复合）
+- 基线：IS 40.15% / OOS 39.67%
+- 因子过滤：IS 39.93% / OOS 43.24%
+- **55/55：FAIL**
+
+### 自动挖掘
+- `fin_factor --loop-n 3` 正在 WSL 后台运行（PID 9257，日志 `/opt/rdrun_auto2/auto.log`）。
+- 每轮完成后可用 `scripts/gate_rdagent.py` 替换因子表达式重新过门禁。
+
+### AlphaGPT
+- 已通过 `https://ghfast.top/https://github.com/imbue-bit/AlphaGPT.git` 克隆到 `/opt/AlphaGPT`。
+- 依赖（torch 等）正在 `/opt/alphagpt` 安装；尚未运行。
