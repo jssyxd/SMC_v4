@@ -1,0 +1,4 @@
+min_score,roundtrips,win_rate,net_pnl_fees_only,last20_win,halt,is_win,oos_win
+60,7376,0.3991,-107189.18,0.45,True,0.4016,0.3967
+70,6761,0.3974,-100506.7,0.55,False,0.4014,0.3935
+80,4884,0.4048,-91675.0,0.5,False,0.4147,0.3948
