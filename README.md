@@ -134,7 +134,8 @@ volume 抓取缺口、运行时 ATR 标度（约为归档 1.1×）、以及 15m 
 按 IS 80 分位过滤后 IS 47.6%、OOS 44.5%，**55/55 门禁不通过**。
 
 完整报告：[`research/FACTOR_RESEARCH_REPORT.md`](research/FACTOR_RESEARCH_REPORT.md)；
-挖掘脚本：[`research/factor_mining.py`](research/factor_mining.py)。
+挖掘脚本：[`research/factor_mining.py`](research/factor_mining.py)；
+研究环境：[`research/ENVIRONMENT.md`](research/ENVIRONMENT.md)（qlib 0.9.7 + RD-Agent 1.0.0 已装）。
 监控与再训练门禁：[`research/monitor_guard.py`](research/monitor_guard.py)（20 笔 <50% 停机；IS/OOS ≥55% 才允许复机）。
 
 ---
