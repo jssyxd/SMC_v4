@@ -467,6 +467,8 @@ class SMCLiveStrategy(Strategy):
             f"min_score={self.cfg.min_score} | market_order={self.cfg.use_market_order} | "
             f"Warmed Up: {self.feats.ready} | InPosition: {self.in_position}"
         )
+
+    def _hydrate_existing_position(self, iid, raw_sym: str) -> None:
         try:
             open_positions = self.cache.positions_open(instrument_id=iid)
             if open_positions:
