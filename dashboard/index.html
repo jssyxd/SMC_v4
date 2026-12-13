@@ -158,6 +158,8 @@
   let timer = null;
 
   const $ = (id) => document.getElementById(id);
+  const authHeaders = () =>
+    window.__SNAPSHOT_TOKEN__ ? { Authorization: `Bearer ${window.__SNAPSHOT_TOKEN__}` } : {};
   const fmt = (value, digits = 2) => {
     const n = Number(value);
     if (!Number.isFinite(n)) return "-";
@@ -354,18 +356,18 @@
 
   async function load() {
     try {
-      const res = await fetch("/api/status", { cache: "no-store" });
+      const res = await fetch("/api/status", { cache: "no-store", headers: authHeaders() });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       render(data);
       try {
-        const hr = await fetch("/api/history", { cache: "no-store" });
+        const hr = await fetch("/api/history", { cache: "no-store", headers: authHeaders() });
         renderHistory(await hr.json());
       } catch (error) {
         // charts stay on their placeholder when history is unavailable
       }
       try {
-        const dr = await fetch("/api/daily", { cache: "no-store" });
+        const dr = await fetch("/api/daily", { cache: "no-store", headers: authHeaders() });
         renderDaily(await dr.json());
       } catch (error) {
         // daily bars stay on their placeholder

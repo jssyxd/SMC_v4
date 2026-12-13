@@ -30,6 +30,7 @@ PORT = int(os.environ.get("SNAPSHOT_PORT", "8787"))
 OKX = "https://www.okx.com"
 CACHE_TTL = 2.0
 HISTORY_PATH = Path("/opt/nautilus/equity_history.jsonl")
+DASHBOARD_DIR = Path("/opt/dashboard")
 SAMPLE_SECONDS = 60
 
 _CACHE = {"ts": 0.0, "body": None}
@@ -255,9 +256,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             self._send(200, b'{"ok":true}')
             return
+        if self.path in ("/", "/index.html"):
+            page = DASHBOARD_DIR / "index.html"
+            if page.exists():
+                html = page.read_text(encoding="utf-8")
+                tag = f'<script>window.__SNAPSHOT_TOKEN__={json.dumps(TOKEN)};</script>'
+                html = html.replace("</head>", tag + "</head>", 1)
+                self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+                return
         if not self._authorized():
             self._send(401, b'{"error":"unauthorized"}')
             return
+        if self.path.startswith("/api/"):
+            self.path = self.path[4:] or "/status"
         if self.path == "/status":
             if _CACHE["body"] is not None and time.time() - _CACHE["ts"] < CACHE_TTL:
                 self._send(200, _CACHE["body"])
