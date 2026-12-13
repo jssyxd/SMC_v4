@@ -1,0 +1,242 @@
+{
+  "live_signal_events": 151,
+  "reproduced_bar_available": 151,
+  "strict_signal_match": 69,
+  "direction_match": 119,
+  "gate_match": 118,
+  "missing_in_replay": 0,
+  "strict_pct": 45.7,
+  "direction_pct": 78.81,
+  "score_abs_diff_median": 10.0,
+  "u_abs_diff_median": 0.02100000000000002,
+  "C_abs_diff_median": 0.04700000000000004,
+  "extra_signals_while_live_flat": 750,
+  "extra_rows": [
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-02 04:30:00+00:00",
+      "direction": "LONG",
+      "score": "85.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-02 18:45:00+00:00",
+      "direction": "SHORT",
+      "score": "85.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-03 16:00:00+00:00",
+      "direction": "LONG",
+      "score": "75.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-04 12:00:00+00:00",
+      "direction": "LONG",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-04 21:15:00+00:00",
+      "direction": "LONG",
+      "score": "85.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-04 23:30:00+00:00",
+      "direction": "LONG",
+      "score": "70.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-05 00:00:00+00:00",
+      "direction": "LONG",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-05 04:00:00+00:00",
+      "direction": "SHORT",
+      "score": "70.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-05 15:15:00+00:00",
+      "direction": "SHORT",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-05 15:45:00+00:00",
+      "direction": "SHORT",
+      "score": "70.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-05 16:00:00+00:00",
+      "direction": "SHORT",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-05 16:30:00+00:00",
+      "direction": "SHORT",
+      "score": "70.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-05 16:45:00+00:00",
+      "direction": "SHORT",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-05 22:45:00+00:00",
+      "direction": "LONG",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-05 23:30:00+00:00",
+      "direction": "LONG",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 00:00:00+00:00",
+      "direction": "SHORT",
+      "score": "70.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 00:15:00+00:00",
+      "direction": "LONG",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 01:00:00+00:00",
+      "direction": "LONG",
+      "score": "75.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 01:15:00+00:00",
+      "direction": "LONG",
+      "score": "100.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 02:15:00+00:00",
+      "direction": "SHORT",
+      "score": "85.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 02:45:00+00:00",
+      "direction": "SHORT",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 03:15:00+00:00",
+      "direction": "SHORT",
+      "score": "60.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 03:30:00+00:00",
+      "direction": "SHORT",
+      "score": "75.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 04:30:00+00:00",
+      "direction": "SHORT",
+      "score": "75.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    },
+    {
+      "symbol": "BTC-USDT-SWAP",
+      "bar": "2026-10-06 05:45:00+00:00",
+      "direction": "SHORT",
+      "score": "75.0",
+      "passed": "True",
+      "_merge": "left_only",
+      "live_flat": "True"
+    }
+  ],
+  "pullback_mult": 0.5
+}

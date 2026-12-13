@@ -1,0 +1,60 @@
+# SMC_v4 retained configuration (2026-10-02 log run, IF-1b + cooldown)
+engine:
+  venue: OKX
+  environment: DEMO            # switch to LIVE only after paper validation
+  account_id: OKX-DEMO-001
+  margin_mode: CROSS
+  leverage: 3.0
+  timeframe: 15m
+  reconciliation: true
+  risk_engine_bypass: true
+
+risk:
+  risk_pct: 0.01               # 1% of free USDT margin
+  pool_margin: 0.90
+  max_contracts: 500
+  max_concurrent_positions: 4
+
+signals:
+  min_score:
+    BTC-USDT-SWAP: 60.0
+    ETH-USDT-SWAP: 60.0
+    SOL-USDT-SWAP: 58.0
+    BNB-USDT-SWAP: 60.0
+  u_max: 0.35
+  c_max: 0.40
+  ema_fast: 20
+  ema_slow: 50
+  ema_trend: 96
+  atr_fast: 14
+  atr_slow: 50
+  vol_sma: 20
+  vol_spike: 1.30
+  clv_threshold: 0.35
+  atr_ratio_min: 0.45
+  atr_ratio_max: 2.00
+  pullback_mult: 0.50
+
+execution:
+  use_market_order: false
+  limit_offset_mult: 0.20      # x ATR14
+  max_pending_bars: 3
+  time_in_force: GTC
+
+exits:
+  sl_mult: 1.5                 # max(sl_mult*ATR14, 0.5%*price)
+  sl_floor_pct: 0.005
+  tp1_r: 1.5
+  tp2_r: 2.0
+  tp1_mode: partial_50_breakeven   # IF-1b
+  tp1_fraction: 0.50
+
+protection:
+  max_loss_streak: 3
+  cooldown_bars: 48            # 12 hours on 15m
+
+universe:
+  BTC-USDT-SWAP: {ct_val: 0.01, price_precision: 1, order_id_tag: "001"}
+  ETH-USDT-SWAP: {ct_val: 0.10, price_precision: 2, order_id_tag: "002"}
+  SOL-USDT-SWAP: {ct_val: 1.00, price_precision: 2, order_id_tag: "003"}
+  BNB-USDT-SWAP: {ct_val: 0.01, price_precision: 1, order_id_tag: "004"}

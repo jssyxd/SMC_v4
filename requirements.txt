@@ -1,0 +1,8 @@
+# Live strategy is deployed against NautilusTrader 1.221.x.
+# The reproduction suite in this repo is validated on 1.219.0.
+nautilus_trader==1.219.0
+pandas>=2.2
+polars>=1.0
+pyarrow>=15
+numpy>=1.26
+requests>=2.31

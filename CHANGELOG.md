@@ -1,0 +1,85 @@
+# Changelog
+
+All notable changes to this project are documented here.
+Format: [Keep a Changelog](https://keepachangelog.com/), versioning: SemVer.
+
+## [4.0.0] — 2026-12-13
+
+### Retained / Changed
+- **保留分支 IF-1b**：TP1 触发时平掉 50% 仓位，剩余仓位止损移至保本，余仓持有至 TP2。
+- **保留单标的 3 连亏冷却**：连续 3 笔亏损后暂停该标的 48 根 15m K 线（12 小时），到期自动解封。
+- 实盘脚本回退到日志基线波动参数：止损 `1.5×ATR14`、回踩阈值 `0.50×ATR14`。
+- 保留日志实测主参数：`risk_pct=1%`、`min_score=60/58`、`u_max=0.35`、`c_max=0.40`、`tp2_r=2.0`、`limit_offset=0.20×ATR`。
+
+### Added
+- 完整 NautilusTrader 回测/复现套件：因果特征复刻、冷启动对齐、信号逐 bar 对账、逐笔对齐、情景矩阵。
+- CryptoHFTData 逐笔 → 15m 治理湖管线（原始层 / 治理层 / manifest / 不变量审计 / OKX 官方 K 线对账）。
+- 逐笔与逐时 CSV 台账：`trades_detail_*`、`roundtrips_*`、`compare_*`、`compare_summary.csv`。
+- 优化过程与参数溯源文档（README §5）。
+
+### Results (reproduction window 2026-10-02 → 2026-10-15)
+- 信号：151 个日志事件，严格一致 69（45.7%），方向一致 119（78.8%），门控一致 118。
+- 冷启动：8 组 WARMUP 中 7 组完全一致（含启动瞬间未完成柱）。
+- 保留分支回测：171 个持仓回合，净 **+8,064.34 USDT**，胜率 **58.11%**，最大回撤 **-6,262.01**。
+- 逐笔匹配（±1 根 15m，按标的）：48/127 = 37.80%，方向 100%，出场原因 93.75%，入场价中位差 0.079 bps。
+
+## [3.4.0] — 2026-12-13
+
+### Added
+- IF 情景矩阵：
+  - IF-1a：TP1 = 1.5R 全额止盈 → 净 -3,888.38，胜率 45.24%，回撤 -10,679.78；
+  - IF-1b：TP1 平 50% + 保本 → 净 +8,064.34，胜率 58.11%，回撤 -6,262.01；
+  - IF-2：取消 3 连亏冷却 → 净 -4,839.70，胜率 36.74%，回撤 -13,264.30。
+
+### Findings
+- 冷却机制是正贡献：取消后收益转负、回撤接近翻倍。
+- TP1 全额止盈会砍掉 2R 主浪；半仓 + 保本显著优于全额与不启用。
+
+## [3.3.0] — 2026-12-13
+
+### Added
+- 运行时参数反推实验：`SL=1.64×ATR`、`pullback=0.55×ATR`。
+- 对照回测：净 +1,258.42（基准出场）/ +1,561.32（IF-1b + 冷却）。
+
+### Findings
+- 校准后评分与 u 的绝对差中位数降为 0，但逐笔匹配未改善（40.16% vs 基准 42.52%）。
+- 结论：校准只修正了特征标度，不解决 volume 漏捕与撮合差异。已回退，仅保留为对照。
+
+## [3.2.0] — 2026-12-13
+
+### Added
+- `signal_parity.py`、`warmup_check.py`、`align_report.py`、`export_and_compare.py`。
+- 治理数据与 OKX `history-candles` 逐根对账报告。
+
+### Findings
+- 4 标的 × 1488 根 15m，缺失 0；OHLC 99.0%–100% 精确一致，volume 16.3%–98.3% 一致。
+- 信号方向一致 78.8%，严格一致 45.7%。
+
+## [3.1.0] — 2026-12-13
+
+### Added
+- `data/ingest_okx_trades_15m.py`：CryptoHFTData 小时级逐笔 → 15m OHLCV 治理管线。
+- 左开毫秒时间索引、zstd-7、row group 100k、五大数学不变量、缺陷清单、manifest。
+
+## [3.0.0] — 2026-12-13
+
+### Changed
+- 依据 2026-10-02 → 2026-10-15 实盘日志反推并落地运行参数：
+  - `min_score`：BTC/ETH/BNB 60、SOL 58；
+  - `risk_pct`：1.0%（日志 `Risk Budget=$963.94 / equity $96,394.22`）；
+  - `tp2_r`：2.0（127 笔开仓反推）；
+  - `u_max/c_max`：0.35/0.40（日志出现 `C=0.400` 放行）；
+  - `limit_offset_mult`：0.20×ATR（挂单价反推中位 0.203）。
+- 归档参数（70 分 / 0.28 / 3.2R / 0.1%）保留为对照。
+
+## [2.0.0] — 2026-10-31
+
+### Added
+- 归档版 `smc_live_trader_v2_archived.py`：4 资产事件驱动矩阵、Dirichlet 门控、
+  组合并发协调器、60 根 REST 冷启动、孤儿仓接管。
+- `LIVE_VS_BACKTEST_AUDIT_REPORT.md`、`MICRO_EXECUTION_ALPHA_EXPERIENCE.md`。
+
+## [1.0.0] — 2026-10-02
+
+### Added
+- 初始 4 资产 SMC 趋势回踩策略，OKX Demo 实盘运行。

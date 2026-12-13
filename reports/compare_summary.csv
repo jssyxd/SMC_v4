@@ -1,0 +1,7 @@
+scenario,live_trades,bt_roundtrips,matched_entries_1bar,matched_pct,side_match_pct,exit_reason_match_pct,median_entry_dbar,median_entry_bps,mean_abs_entry_bps,median_exit_dbar,median_exit_bps,live_pnl_matched,bt_pnl_matched,bt_total_net_pnl,extra_bt_roundtrips
+base,127,161,54,42.52,100.0,92.59,0.0,0.429,2.106,-1.0,0.0,3543.97,3270.01,1273.28,107
+tp1_full,127,189,53,41.73,100.0,83.02,0.0,0.26,2.514,-1.0,0.007,516.77,2635.14,-3870.86,136
+tp1_partial,127,171,48,37.8,100.0,93.75,0.0,0.079,2.236,-1.0,0.0,2244.32,2587.97,6920.03,123
+no_cooldown,127,196,53,41.73,100.0,90.57,0.0,0.26,4.163,-1.0,0.0,4238.15,2664.34,-5223.15,143
+cal,127,157,51,40.16,100.0,90.2,0.0,0.727,2.249,-1.0,0.0,967.33,-3681.95,1662.65,106
+final,127,166,48,37.8,100.0,93.75,0.0,0.714,2.338,-1.0,0.004,1659.82,-836.3,1096.52,118
