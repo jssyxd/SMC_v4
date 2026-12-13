@@ -63,3 +63,26 @@ git clone https://github.com/imbue-bit/AlphaGPT
 
 当前已用 qlib Alpha158 的 158 条表达式作为因子模板完成一轮本地挖掘；
 结果：仅 `VMA5` 通过 IS 初筛，OOS AUC 0.499，IS/OOS 55/55 门禁 FAIL。
+
+---
+
+## 2026-12-13 实际跑通记录（WSL）
+
+- `fin_factor --step-n 1`：**通过**。RD-Agent 生成 5 个候选因子，CoSTEER 编码/执行/评审，
+  `parkinson_volatility_20d_annualized` 获得 5/5 通过。
+- `fin_factor --loop-n 1`：**端到端完成**。流程：
+  hypothesis → factor coding → qrun（qlib）→ LGBM 训练 → backtest → feedback。
+  - 因子集（20 个 Alpha158 表达式）：RESI5/WVMA5/RSQR5/KLEN/RSQR10/CORR5/CORD5/CORR10/ROC60/
+    RESI10/VSTD5/RSQR60/CORR60/WVMA60/STD5/RSQR20/CORD60/CORD10/CORR20/KLOW。
+  - 回测（2025-07-01 → 2026-12-10，crypto4 日线）：
+    - IC / RankIC = **nan**（LGBM 预测为常数，无有效截面信号）；
+    - 超额收益（含成本）年化 **+12.87%**，IR **0.789**，最大回撤 **-19.87%**；
+    - 基准 BTCUSDT 年化 **-30.42%**，最大回撤 **-93.99%**。
+- `fin_factor --loop-n 3`：已在 WSL 后台启动（`/opt/rdrun_auto/auto.log`），全自动多轮挖掘。
+- AlphaGPT：GitHub TLS 被重置，未能克隆，未参与本轮。
+
+### 运行方式（WSL，无 Docker）
+- 使用 `LocalEnv` + conda stub（`/usr/local/bin/conda`）绕过 Docker Hub 不可达；
+- qlib 数据：`/root/.qlib/qlib_data/cn_data -> /mnt/c/Users/da/.qlib/qlib_data/crypto4`；
+- 模板：`market: crypto4`、`benchmark: BTCUSDT`、`topk: 2`；
+- LLM：MiniMax M3.1 Flash（chat）；embedding 用本地 stub（Gemini/OpenRouter 在 WSL 代理下 TLS 被 reset）。
