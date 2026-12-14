@@ -18,6 +18,21 @@ Shared dashboard and snapshot infrastructure live in the repository root (`dashb
 - Quote ticks are subscribed for every symbol; fallback hysteresis arms only after price trades strictly beyond TP1, so the 70% remainder is not closed at the instant the 30% TP1 limit fills.
 - Exit counters: `STOP_LOSS`, `TAKE_PROFIT_TP1`, `TAKE_PROFIT_TP2`, `TAKE_PROFIT_TP1_FALLBACK`, `GLOBAL_HALT`.
 
+## Risk controls (updated 2026-12-14)
+
+| Rule | Value | Notes |
+|---|---:|---|
+| Rolling window | 30 closed rounds | One result per closed round (`_finalize_round`), not per exit leg. |
+| Halt condition | SL/loss rounds >= 50% | Equivalently win rate <= 50%; boundary included. `STOP_LOSS` or `round_pnl <= 0` counts as loss. On trigger: cancel orders, flatten all symbols, write `/logs/halt.json`, stop entries; restart refuses to start while halt file exists. |
+| PnL decay window | 30 closed rounds | Parameters exposed in `runtime_state.json` under `rolling.pnl_decay_params`. |
+| PnL decay warning: rolling net PnL | <= 0 USDT | Last 30 closed rounds net realized PnL. |
+| PnL decay warning: peak drawdown | >= 300 USDT | Peak-to-trough cumulative strategy realized PnL since stats reset. |
+
+PnL decay is a warning/monitoring trigger: logs `PNL DECAY WARNING` and sets `rolling.pnl_decay_warning=true`; it prepares manual flatten/halt/offline retraining but does not auto-halt the process. The automatic halt remains the 30-round SL/loss >=50% rule.
+External manual flatten is detected by heartbeat (`actual_net == 0`) and clears `in_position`; it is **not** recorded as a closed round in the rolling stats, and existing TP1/TP2 orders may remain, so restart the container or cancel remaining orders after a manual flatten. If `/logs/halt.json` exists, flattening alone never clears the halt; remove the halt file only after retraining validation and restart the container.
+
+Deployed risk-control code SHA-256 is recorded in `docs/session_logs/2026-12-14_omp_session_01a2703a.md` and `/opt/nautilus/logs/version.json`.
+
 ## Files
 
 - `strategy/smc_live_trader_logparams.py` — v5 live strategy.
@@ -42,7 +57,8 @@ Shared dashboard and snapshot infrastructure live in the repository root (`dashb
 - Cutover at `2026-12-14T14:21:13Z`; `stats_since_utc` recorded in `/opt/nautilus/logs/version.json`.
 - Pending orders canceled and open positions market-closed before reset: `FLAT_OK canceled_initial=0 closed_initial=0 pending=0 positions=0`.
 - Logs cleared: runtime_state, exit_counts, rolling_results, halt, equity_history.
-- Deployed strategy SHA-256: `12998ec28469a97dfd2262d048fcffcfdb3a399500668e5bc302d1ffad22df3c`.
+- Deployed strategy SHA-256 (initial v5): `12998ec28469a97dfd2262d048fcffcfdb3a399500668e5bc302d1ffad22df3c`.
+- Risk-control update 2026-12-14 15:08 UTC: rolling 30 closed rounds / SL-loss >=50% halt + PnL decay monitor params; deployed SHA-256 `a37f8563c3ed65cd140f6c59cc029fa59413f05b253f22ddffa71ee306ce77b6`; container recreated flat with 0 trades; `runtime_state.json` now exposes `rolling.pnl_decay_params` and `halted=false`.
 - Smoke: container `nautilus-okx-demo` up; all 4 strategies active with v5 version; quote feed active for all 4 symbols; exit counters all zero; 0 positions / 0 pending orders; equity history has one fresh baseline point.
 - Dashboard: `https://smc-v4-dashboard.vercel.app` reports SMC v5 and post-cutover runtime/status with zero counters and no old fills.
 

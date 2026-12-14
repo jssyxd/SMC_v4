@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: SemVer.
 
 ### Changed
 - Live exit geometry switched to target-price exits: TP1 (1.5R) closes 30% by reduce-only LIMIT at TP1, TP2 (2.0R) closes remaining 70% by LIMIT at TP2; if TP2 is not reached, the first return to TP1 after moving beyond TP1 flattens the remaining 70% (quote-tick monitor + 15m bar backstop); original SL stays, no breakeven move.
+- Risk-control update (2026-12-14): rolling halt changed from 20 exit legs to **30 closed rounds** (one result per `_finalize_round`); halt when SL/loss round rate **>= 50%** (win rate <= 50%, boundary included), writing `/logs/halt.json`. Added PnL decay monitor parameters (30-round window, warn when rolling net PnL <= 0 USDT or peak-to-trough cumulative realized PnL drawdown >= 300 USDT; warning only, published in `runtime_state.json`). `research/monitor_guard.py` aligned to the same 30-round rule.
+- Data lake volume backfill (2026-12-14): official OKX `history-candles` `vol` backfilled into the 4×1488 governed SMC-window parquets; volume parity vs OKX 1488/1488 exact per symbol; replay `volume_ratio` matches all 1288 live governed decisions at 2 decimals, vs 902/1288 before. Existing tape-derived `volume` was missing up to 3.01% in affected hours; full-bars factor check changed 10/5548 ready bars' 25-pt volume score and removed 2 BTC signals.
 - Pending-entry timeout and exit cancellation now track Order objects and cancel via ClientOrderId; exit legs are matched by client order id (TP1/TP2 limit orders, flatten order).
 - Dashboard and snapshot API updated to SMC v5; stats can be reset at cutover via `/opt/nautilus/logs/version.json` (`stats_since_utc`) filtering old fills/positions/funding and equity history.
 

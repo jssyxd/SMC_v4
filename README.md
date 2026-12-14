@@ -33,7 +33,7 @@ NautilusTrader 事件驱动策略：OKX USDT 永续 **BTC / ETH / SOL / BNB**，
 3. **连亏熔断**：单标的连续 3 笔亏损 → 冷却 48 根 K 线（12 小时）；
 4. **组合并发上限**：最多 4 个标的同时持仓；
 5. **评分**：EMA20/50/96 趋势 + 放量 + CLV + ATR 区间 + EMA 回踩，满分 100；
-6. **门控**：Dirichlet 证据分布，`u ≤ 0.35`、`C < 0.40`、最大信度 ≥ 0.50；
+6. **门控**：Dirichlet 证据分布，当前 v5 部署 `u ≤ 0.30`、`C < 0.30`、最大信度 ≥ 0.50（v4.1 旧值 `0.35 / 0.40`；是否回退见 2026-12-14 审计记录：暂不修改，先收集实盘样本）；
 7. **仓位**：按自由保证金 1% 风险预算，`min(风险张数, 0.9×保证金/单张保证金, 500)`；
 8. **成交确认**：仅以 `on_order_filled` 更新真实净持仓与状态机。
 
@@ -84,7 +84,10 @@ CryptoHFTData 没有 15m bar 端点，只有小时级逐笔 `trades`。管线：
 5. 与 OKX `history-candles` 逐根对账。
 
 本窗口结果：4 标的 × 1488 根，缺失 0，不变量全 PASS；OHLC 与 OKX 官方 K 线
-99.0%–100% 精确一致，volume 16.3%–98.3% 一致（逐笔 tape 小时级漏捕）。
+99.0%–100% 精确一致。2026-12-14 已用 OKX 官方 `history-candles` 的 `vol` 补齐并由
+`ingest_okx_trades_15m.py --verify-okx` 复核：4 标的 volume 均 **1488/1488 精确一致**；
+重放 `volume_ratio` 对 1288 条实盘决策按两位小数 **1288/1288 命中**（补齐前 902/1288）。
+逐笔 tape 的 `quote_volume` / `taker_buy_volume` / `trade_count` 仍为部分覆盖。
 
 ---
 
@@ -137,7 +140,7 @@ volume 抓取缺口、运行时 ATR 标度（约为归档 1.1×）、以及 15m 
 完整报告：[`research/FACTOR_RESEARCH_REPORT.md`](research/FACTOR_RESEARCH_REPORT.md)；
 挖掘脚本：[`research/factor_mining.py`](research/factor_mining.py)；
 研究环境：[`research/ENVIRONMENT.md`](research/ENVIRONMENT.md)（qlib 0.9.7 + RD-Agent 1.0.0 已装）。
-监控与再训练门禁：[`research/monitor_guard.py`](research/monitor_guard.py)（20 笔 <50% 停机；IS/OOS ≥55% 才允许复机）。
+监控与再训练门禁：[`research/monitor_guard.py`](research/monitor_guard.py)（近 30 笔已平仓回合 SL/亏损占比 ≥50% 即胜率 ≤50% 停机；IS/OOS ≥55% 才允许复机）。
 
 ---
 
@@ -249,11 +252,12 @@ python make_report.py
 | 触及 TP1 | 平 50%，剩余止损移到入场价 |
 | 触及 TP2 | 平剩余 |
 | 单标的连续 3 笔亏损 | 该标的冷却 48 根 15m，期间不开新仓 |
-| 近 20 笔已平仓胜率 < 50% | 自动撤单、全部平仓、写 `/logs/halt.json`、停止开仓；重启检测到该文件仍拒绝启动，直到再训练通过并删除 |
+| 近 30 笔已平仓回合 SL/亏损占比 ≥ 50%（胜率 ≤ 50%，含边界） | 自动撤单、全部平仓、写 `/logs/halt.json`、停止开仓；重启检测到该文件仍拒绝启动，直到再训练通过并删除 |
+| 账面 PnL 衰减监控（30 回合滚动净 PnL ≤ 0 USDT 或累计已实现 PnL 峰值回撤 ≥ 300 USDT） | 记录 `PNL DECAY WARNING` 并把参数/标志写入 `runtime_state.json`；准备人工平仓、停机与离线重训练（不自动停机） |
 | OKX 断线、持仓不一致、孤儿仓 | 先 REST 对账与接管；无法一致则停机 |
 | 数据缺口、时间戳异常、异常滑点 | 停机并检查数据与执行链路 |
 
-20 笔滚动胜率按已平仓回合计算，包含 TP1 部分平仓与 TP2 剩余平仓。停机后只有第 9.3 节门禁全部通过才允许复机。
+30 笔滚动胜率按**已平仓回合**计算（每回合只在 `_finalize_round` 记一次，不再按 TP1/TP2/SL 出场腿重复计数）；`STOP_LOSS` 或回合净 PnL ≤ 0 计为亏损。停机后只有第 9.3 节门禁全部通过才允许复机。手动在 OKX 外部市价全平会被 5 分钟心跳识别并清零 `in_position`，但不会计入滚动胜率/PnL 状态，且可能遗留 TP1/TP2 挂单；需要继续交易时建议重启容器或手动撤销残留挂单。若已触发 `/logs/halt.json`，手动平仓不会解除 `halted`，必须删除 halt 文件并重启容器才会重新启动。
 
 ### 9.3 再训练的标准工作范式
 

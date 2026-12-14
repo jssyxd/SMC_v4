@@ -3,7 +3,8 @@
 
 Rules
 -----
-* Halt: last 20 closed trades win rate < 50% -> flatten & take the strategy offline.
+* Halt: last 30 closed rounds SL/loss rate >= 50% (equivalently win rate <= 50%)
+  -> flatten & take the strategy offline. Boundary included.
 * Retrain gate: after retraining, accept the new model only if
     IS  (day 1-15 of each month) win rate >= 55%
     OOS (day 16-end of each month) win rate >= 55%.
@@ -17,8 +18,8 @@ from pathlib import Path
 
 import pandas as pd
 
-WINDOW = 20
-HALT_BELOW = 0.50
+WINDOW = 30
+HALT_AT_OR_BELOW = 0.50
 RETRAIN_MIN = 0.55
 MIN_TRADES = 20
 
@@ -26,7 +27,7 @@ MIN_TRADES = 20
 @dataclass
 class GuardState:
     window: int = WINDOW
-    halt_below: float = HALT_BELOW
+    halt_at_or_below: float = HALT_AT_OR_BELOW
     wins: list | None = None
 
     def __post_init__(self):
@@ -37,7 +38,7 @@ class GuardState:
         if len(self.wins) > self.window:
             self.wins.pop(0)
         rate = sum(self.wins) / len(self.wins) if self.wins else None
-        halt = bool(rate is not None and len(self.wins) >= self.window and rate < self.halt_below)
+        halt = bool(rate is not None and len(self.wins) >= self.window and rate <= self.halt_at_or_below)
         return {"n": len(self.wins), "win_rate": rate, "halt": halt}
 
 
@@ -81,14 +82,14 @@ def evaluate_trades(df: pd.DataFrame) -> dict:
     df = _roundtrips(df)
     rates = rolling_winrate(df["pnl"].tolist())
     last = rates.dropna()
-    halt = bool(len(last) and last.iloc[-1] < HALT_BELOW)
+    halt = bool(len(last) and last.iloc[-1] <= HALT_AT_OR_BELOW)
     ts = pd.to_datetime(df["entry_ts"], utc=True)
     is_df = df[ts.dt.day <= 15]
     oos_df = df[ts.dt.day >= 16]
     gate = retrain_gate(is_df, oos_df)
     return {
         "trades": len(df),
-        "last20_win_rate": float(last.iloc[-1]) if len(last) else None,
+        "last30_win_rate": float(last.iloc[-1]) if len(last) else None,
         "halt_now": halt,
         "is_win": gate["is_win"], "oos_win": gate["oos_win"],
         "retrain_gate_pass": gate["pass"],
@@ -98,11 +99,13 @@ def evaluate_trades(df: pd.DataFrame) -> dict:
 
 def selftest():
     g = GuardState()
-    for pnl in [1] * 10 + [-1] * 10:
+    for pnl in [1] * 15 + [-1] * 14:
         st = g.update(pnl)
-    assert st["halt"] is False or st["win_rate"] <= 0.5
+    assert st["halt"] is False, st
+    st = g.update(-1)  # 15 wins / 30 rounds = 50% win rate, 15 SL/loss -> halt
+    assert st["halt"] is True and st["win_rate"] == 0.5, st
     g2 = GuardState()
-    for pnl in [-1] * 20:
+    for pnl in [-1] * 30:
         st2 = g2.update(pnl)
     assert st2["halt"] is True, st2
     is_df = pd.DataFrame({"pnl": [1, 1, -1, 1, 1] * 10})

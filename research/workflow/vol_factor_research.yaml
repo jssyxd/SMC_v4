@@ -54,5 +54,5 @@ stages:
     run: python monitor_guard.py --trades trades_long_binance.csv
     needs: [credal_validation]
     rules:
-      halt: last20_win_rate < 0.50
+      halt: last30_win_rate <= 0.50
       retrain_accept: is_win_rate >= 0.55 and oos_win_rate >= 0.55

@@ -386,34 +386,119 @@ def _read_json_file(path: Path, default: Any) -> Any:
 _PREVIOUS_RUNTIME: dict = _read_json_file(RUNTIME_PATH, {})
 
 
+PNL_DECAY_PATH = Path("/logs/pnl_decay_state.json")
+ROLLING_WINDOW = 30
+ROLLING_MIN_WIN = 0.50  # halt when win_rate <= 50%, i.e. SL/loss rounds >= 50%
+ROLLING_RESULTS: deque = deque(maxlen=ROLLING_WINDOW)
+STRATEGY_REGISTRY: list = []
+PNL_DECAY_WINDOW = 30
+PNL_DECAY_MIN_ROUNDS = 30
+PNL_DECAY_WARN_NET_PNL = 0.0        # USDT: last 30 closed rounds net PnL <= 0 -> decay warning
+PNL_DECAY_WARN_DRAWDOWN_USDT = 300.0  # USDT: peak-to-trough cumulative realized PnL drawdown
+PNL_DECAY_STATE: dict = {"cumulative_pnl": 0.0, "peak_pnl": 0.0}
+
+
 def _load_rolling_results() -> None:
     try:
         if ROLLING_PATH.exists():
-            for value in json.loads(ROLLING_PATH.read_text(encoding="utf-8"))[-ROLLING_WINDOW:]:
-                ROLLING_RESULTS.append(int(value))
+            for item in json.loads(ROLLING_PATH.read_text(encoding="utf-8"))[-ROLLING_WINDOW:]:
+                if isinstance(item, dict):
+                    ROLLING_RESULTS.append({
+                        "ts": str(item.get("ts", "")),
+                        "symbol": str(item.get("symbol", "")),
+                        "reason": str(item.get("reason", "")),
+                        "pnl": float(item.get("pnl", 0.0)),
+                        "win": int(item.get("win", 0)),
+                        "sl": int(item.get("sl", 0)),
+                    })
+                else:
+                    win = int(item)
+                    ROLLING_RESULTS.append({
+                        "ts": "", "symbol": "", "reason": "legacy", "pnl": 0.0,
+                        "win": win, "sl": 0 if win else 1,
+                    })
     except Exception:
         pass
 
 
 def _persist_rolling_results() -> None:
     try:
+        ROLLING_PATH.parent.mkdir(parents=True, exist_ok=True)
         ROLLING_PATH.write_text(json.dumps(list(ROLLING_RESULTS)), encoding="utf-8")
     except Exception:
         pass
 
 
+def _load_pnl_decay_state() -> None:
+    try:
+        if PNL_DECAY_PATH.exists():
+            data = json.loads(PNL_DECAY_PATH.read_text(encoding="utf-8"))
+            PNL_DECAY_STATE["cumulative_pnl"] = float(data.get("cumulative_pnl", 0.0))
+            PNL_DECAY_STATE["peak_pnl"] = max(
+                float(data.get("peak_pnl", 0.0)), PNL_DECAY_STATE["cumulative_pnl"]
+            )
+    except Exception:
+        pass
+
+
+def _persist_pnl_decay_state() -> None:
+    try:
+        PNL_DECAY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        PNL_DECAY_PATH.write_text(json.dumps(PNL_DECAY_STATE), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _rolling_stats() -> dict:
+    entries = list(ROLLING_RESULTS)
+    n = len(entries)
+    wins = sum(int(e.get("win", 0)) for e in entries)
+    sl_losses = sum(int(e.get("sl", 0)) for e in entries)
+    win_rate = wins / n if n else None
+    sl_rate = sl_losses / n if n else None
+    rolling_pnl = sum(float(e.get("pnl", 0.0)) for e in entries)
+    drawdown = max(0.0, float(PNL_DECAY_STATE.get("peak_pnl", 0.0)) - float(PNL_DECAY_STATE.get("cumulative_pnl", 0.0)))
+    decay_warning = bool(
+        n >= PNL_DECAY_MIN_ROUNDS
+        and (rolling_pnl <= PNL_DECAY_WARN_NET_PNL or drawdown >= PNL_DECAY_WARN_DRAWDOWN_USDT)
+    )
+    return {
+        "window": ROLLING_WINDOW,
+        "rounds": n,
+        "wins": wins,
+        "sl_losses": sl_losses,
+        "win_rate": win_rate,
+        "sl_rate": sl_rate,
+        "rolling_net_pnl": rolling_pnl,
+        "cumulative_pnl": float(PNL_DECAY_STATE.get("cumulative_pnl", 0.0)),
+        "peak_pnl": float(PNL_DECAY_STATE.get("peak_pnl", 0.0)),
+        "drawdown_from_peak": drawdown,
+        "pnl_decay_warning": decay_warning,
+        "pnl_decay_params": {
+            "window_rounds": PNL_DECAY_WINDOW,
+            "min_rounds": PNL_DECAY_MIN_ROUNDS,
+            "warn_net_pnl_usdt": PNL_DECAY_WARN_NET_PNL,
+            "warn_drawdown_usdt": PNL_DECAY_WARN_DRAWDOWN_USDT,
+        },
+    }
+
+
 def trigger_global_halt(source: str) -> None:
     if HALT_PATH.exists():
         return
-    results = list(ROLLING_RESULTS)
-    win_rate = sum(results) / len(results) if results else 0.0
+    stats = _rolling_stats()
+    win_rate = stats["win_rate"] if stats["win_rate"] is not None else 0.0
+    sl_rate = stats["sl_rate"] if stats["sl_rate"] is not None else 0.0
     payload = {
         "ts": datetime.now(timezone.utc).isoformat(),
         "source": source,
-        "window": len(results),
-        "wins": int(sum(results)),
+        "window": stats["rounds"],
+        "wins": stats["wins"],
         "win_rate": win_rate,
-        "reason": "20-trade rolling win rate below 50%",
+        "sl_losses": stats["sl_losses"],
+        "sl_rate": sl_rate,
+        "reason": f"{ROLLING_WINDOW}-round rolling loss/SL rate >= {ROLLING_MIN_WIN:.0%} (win rate <= {ROLLING_MIN_WIN:.0%})",
+        "rolling": stats,
     }
     try:
         HALT_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -430,13 +515,36 @@ def trigger_global_halt(source: str) -> None:
         except Exception as exc:
             strategy.log.error(f"[{strategy.cfg.instrument_id}] HALT close failed: {exc}")
         strategy.log.error(
-            f"[{strategy.cfg.instrument_id}] GLOBAL HALT: rolling {len(results)} win rate "
-            f"{win_rate:.2%} < {ROLLING_MIN_WIN:.0%}. Trading stopped, positions closed, "
-            f"halt file {HALT_PATH}.",
+            f"[{strategy.cfg.instrument_id}] GLOBAL HALT: rolling {stats['rounds']} rounds "
+            f"SL/loss rate {sl_rate:.2%} >= {ROLLING_MIN_WIN:.0%} (win rate {win_rate:.2%}). "
+            f"Trading stopped, positions closed, halt file {HALT_PATH}.",
         )
 
 
-_load_rolling_results()
+def _record_round_result(pnl: float, closing_reason: str, symbol: str) -> dict:
+    is_loss = 1 if (closing_reason == "STOP_LOSS" or float(pnl) <= 0.0) else 0
+    entry = {
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "symbol": symbol,
+        "reason": closing_reason,
+        "pnl": float(pnl),
+        "win": 0 if is_loss else 1,
+        "sl": is_loss,
+    }
+    ROLLING_RESULTS.append(entry)
+    _persist_rolling_results()
+    PNL_DECAY_STATE["cumulative_pnl"] = float(PNL_DECAY_STATE.get("cumulative_pnl", 0.0)) + float(pnl)
+    PNL_DECAY_STATE["peak_pnl"] = max(
+        float(PNL_DECAY_STATE.get("peak_pnl", 0.0)), PNL_DECAY_STATE["cumulative_pnl"]
+    )
+    _persist_pnl_decay_state()
+    stats = _rolling_stats()
+    if stats["rounds"] >= ROLLING_WINDOW and stats["win_rate"] is not None and stats["win_rate"] <= ROLLING_MIN_WIN:
+        trigger_global_halt(symbol)
+        stats = _rolling_stats()
+    return stats
+
+
 def _load_exit_counts() -> dict:
     counts = {reason: 0 for reason in EXIT_REASONS}
     try:
@@ -447,12 +555,10 @@ def _load_exit_counts() -> dict:
     except Exception:
         pass
     return counts
-ROLLING_WINDOW = 20
-ROLLING_MIN_WIN = 0.50
-ROLLING_RESULTS: deque = deque(maxlen=ROLLING_WINDOW)
-STRATEGY_REGISTRY: list = []
 
 
+_load_pnl_decay_state()
+_load_rolling_results()
 EXIT_COUNTS.update(_load_exit_counts())
 
 
@@ -748,12 +854,15 @@ class SMCLiveStrategy(Strategy):
             "total_trades": self.total_trades,
             "winning_trades": self.winning_trades,
             "realized_pnl": self.realized_pnl,
+            "halted": self.halted,
             "last_signal": self.last_signal,
         }
         counts = dict(EXIT_COUNTS)
         RUNTIME_STATE["exit_counts"] = counts
         _persist_exit_counts(counts)
         RUNTIME_STATE["exit_total"] = sum(counts.values())
+        RUNTIME_STATE["rolling"] = _rolling_stats()
+        RUNTIME_STATE["halted"] = bool(HALT_PATH.exists())
         RUNTIME_STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
         try:
             RUNTIME_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -1206,18 +1315,9 @@ class SMCLiveStrategy(Strategy):
             return
         self.log.warning(f"[{raw_sym}] Unmatched fill {order_id} (not entry/tp1/tp2/flatten)")
 
-    def _record_rolling(self, pnl: float) -> None:
-        ROLLING_RESULTS.append(1 if pnl > 0 else 0)
-        _persist_rolling_results()
-        if len(ROLLING_RESULTS) >= ROLLING_WINDOW:
-            rate = sum(ROLLING_RESULTS) / len(ROLLING_RESULTS)
-            if rate < ROLLING_MIN_WIN:
-                trigger_global_halt(self.cfg.instrument_id)
-
     def _count_exit_leg(self, reason: str, leg_pnl: float) -> None:
         if reason in EXIT_COUNTS:
             EXIT_COUNTS[reason] += 1
-        self._record_rolling(leg_pnl)
 
     def _submit_limit_exit(self, price: float, qty: int, label: str) -> Optional[Any]:
         if qty <= 0:
@@ -1449,13 +1549,22 @@ class SMCLiveStrategy(Strategy):
         self.exit = None
         self._open_round_pnl = 0.0
         self._skip_signal_once = True
+        rolling_stats = _record_round_result(round_pnl, closing_reason, raw_sym)
         PortfolioCoordinator.release_position(raw_sym)
         self._publish_runtime()
         self.log.info(
             f"[{raw_sym}] >>> ROUND CLOSED ({closing_reason}) | RoundPnL={round_pnl:.2f} USDT | "
             f"Trades={self.total_trades} Wins={self.winning_trades} ConsecLosses={self.consec_losses} | "
-            f"TotalPnL={self.realized_pnl:.2f} USDT <<<"
+            f"TotalPnL={self.realized_pnl:.2f} USDT | Rolling={rolling_stats['rounds']}/{ROLLING_WINDOW} "
+            f"SL/loss={rolling_stats['sl_rate'] if rolling_stats['sl_rate'] is not None else 0:.2%} <<<"
         )
+        if rolling_stats["pnl_decay_warning"]:
+            self.log.warning(
+                f"[{raw_sym}] PNL DECAY WARNING: rolling {rolling_stats['rounds']} rounds net PnL="
+                f"{rolling_stats['rolling_net_pnl']:.2f} USDT | drawdown from peak="
+                f"{rolling_stats['drawdown_from_peak']:.2f} USDT | params="
+                f"{rolling_stats['pnl_decay_params']} | prepare to flatten/halt and retrain offline."
+            )
 
     def _check_bar_exits(self, h: float, l: float) -> None:
         ex = self.exit
