@@ -1,0 +1,528 @@
+{
+  "backup_name": "zhuangtai20261214.bak",
+  "schema_version": 1,
+  "description": "Frozen parameter + live state snapshot of the deployed OKX SMC-MATRIX scheme on VPS okx-vps. Secrets are excluded.",
+  "frozen_at_utc": "2026-12-14T13:54:58Z",
+  "server": {
+    "vibeshell_alias": "okx-vps",
+    "hostname": "hostusHongkong",
+    "ssh_target": "root@45.124.64.89:22",
+    "os": "Linux hostusHongkong 5.14.0-427.13.1.el9_4.x86_64"
+  },
+  "deployment": {
+    "project": "SMC_v4 / SMC-MATRIX",
+    "container_name": "nautilus-okx-demo",
+    "container_id": "2b43e57b0251b2a2c6ece036083d5d17e0d108914788d86de78e275451039ac3",
+    "image": "smc-v4-okx:latest",
+    "image_id": "sha256:c75e5a1cfb83b6783ac692b3b78402e18c61b8c586bd853bfa0c3238c9d21c95",
+    "container_started_at_utc": "2026-12-13T16:32:12.098575075Z",
+    "restart_count": 0,
+    "command": [
+      "python",
+      "smc_live_trader_logparams.py"
+    ],
+    "working_dir": "/strategies",
+    "mounts": [
+      "/opt/nautilus/strategies:/strategies:ro",
+      "/opt/nautilus/logs:/logs:rw"
+    ],
+    "compose_file": "/opt/nautilus/docker-compose.yml",
+    "strategy_file": "/opt/nautilus/strategies/smc_live_trader_logparams.py",
+    "strategy_sha256": "4cca7726805dec8d24cddfc7bffcbcff54b801ee58648fd7d94dde9054497ac6",
+    "source_repository": "https://github.com/jssyxd/SMC_v4.git",
+    "env_file_keys": [
+      "OKX_API_KEY",
+      "OKX_API_SECRET",
+      "OKX_API_PASSPHRASE"
+    ],
+    "secrets_included": false,
+    "auxiliary_services": [
+      {
+        "name": "okx-snapshot.service",
+        "status": "active (running)",
+        "exec": "/usr/bin/python3 /opt/nautilus/snapshot_server.py",
+        "default_port": 8787,
+        "auth": "bearer token via SNAPSHOT_TOKEN (redacted)"
+      }
+    ]
+  },
+  "strategy_identity": {
+    "node_id": "SMC-MATRIX-NODE",
+    "trader_id": "SMC-MATRIX-001",
+    "venue": "OKX",
+    "okx_environment": "DEMO",
+    "node_environment": "LIVE",
+    "account_id": "OKX-DEMO-001",
+    "margin_mode": "CROSS",
+    "timeframe": "15m",
+    "leverage": "3x (margin_per_ct = price * ct_val / 3.0)",
+    "reconciliation": true,
+    "risk_engine_bypass": true,
+    "use_hyphens_in_client_order_ids": false
+  },
+  "parameters": {
+    "universe": {
+      "BTC-USDT-SWAP": {
+        "ct_val": 0.01,
+        "price_precision": 1,
+        "order_id_tag": "001",
+        "min_score": 60.0
+      },
+      "ETH-USDT-SWAP": {
+        "ct_val": 0.1,
+        "price_precision": 2,
+        "order_id_tag": "002",
+        "min_score": 60.0
+      },
+      "SOL-USDT-SWAP": {
+        "ct_val": 1.0,
+        "price_precision": 2,
+        "order_id_tag": "003",
+        "min_score": 58.0
+      },
+      "BNB-USDT-SWAP": {
+        "ct_val": 0.01,
+        "price_precision": 1,
+        "order_id_tag": "004",
+        "min_score": 60.0
+      }
+    },
+    "signal": {
+      "ema_fast": 20,
+      "ema_slow": 50,
+      "ema_trend": 96,
+      "atr_fast": 14,
+      "atr_slow": 50,
+      "atr_ratio_min": 0.45,
+      "atr_ratio_max": 2.0,
+      "vol_sma": 20,
+      "vol_spike_mult": 1.3,
+      "expansion_body_ratio": 0.3,
+      "clv_threshold": 0.35,
+      "pullback_mult": 0.5,
+      "score_weights": {
+        "trend": 30.0,
+        "volume": 25.0,
+        "clv": 15.0,
+        "atr_regime": 15.0,
+        "pullback": 15.0
+      },
+      "score_max": 100.0,
+      "direction_rule": "score_long >= min_score and score_long > score_short => LONG; mirror for SHORT"
+    },
+    "evidential_gate": {
+      "evidence_scale": 10.0,
+      "base_neutral": 1.0,
+      "dirichlet_concentration_K": 3.0,
+      "u_max": 0.3,
+      "c_max": 0.3,
+      "max_belief_min": 0.5,
+      "pass_rule": "u <= u_max and C < c_max and max(b_bull, b_bear) >= 0.50"
+    },
+    "sizing_and_portfolio": {
+      "risk_pct": 0.01,
+      "pool_margin_ratio": 0.9,
+      "batch_flush_delay_seconds": 1,
+      "max_concurrent_positions": 4,
+      "max_contracts_per_order": 500,
+      "weight_rule": "score_i / sum(scores); equal split if total_score <= 1e-6",
+      "risk_budget_formula": "equity * risk_pct * (weight * candidate_count)",
+      "margin_per_ct_formula": "price * ct_val / 3.0",
+      "risk_per_ct_formula": "sl_dist * ct_val",
+      "contracts_formula": "max(1, min(floor(risk_budget / risk_per_ct), floor(alloc_margin / margin_per_ct), 500))",
+      "equity_source": "free USDT balance of OKX-DEMO-001 (fallback 100000 if unavailable)"
+    },
+    "entry": {
+      "use_market_order": false,
+      "order_type": "LIMIT GTC",
+      "limit_offset_atr": 0.2,
+      "limit_price_formula": "round(close - offset, prec) for LONG; round(close + offset, prec) for SHORT",
+      "max_pending_bars": 3,
+      "pending_timeout": "cancel when pending_entry_bars >= 3 bars"
+    },
+    "exit": {
+      "sl_atr_mult": 1.5,
+      "sl_floor_pct": 0.005,
+      "sl_dist_formula": "max(1.5 * ATR14, 0.005 * entry_price)",
+      "tp1_r": 1.5,
+      "tp2_r": 2.0,
+      "tp1_partial_enabled": true,
+      "tp1_partial_qty": "max(1, int(real_qty) // 2) (approx 50% floor)",
+      "tp1_on_partial": "tp1_filled=True; stop_loss=entry_price (breakeven); remaining holds for TP2",
+      "tp1_if_real_qty_le_1": "full exit reason TAKE_PROFIT_TP1",
+      "exit_order_type": "MARKET reduce_only=True",
+      "exit_priority": [
+        "STOP_LOSS",
+        "TP1 partial",
+        "TP2"
+      ],
+      "long_conditions": {
+        "STOP_LOSS": "low <= stop_loss",
+        "TAKE_PROFIT_TP1_PARTIAL": "not tp1_filled and high >= tp1_price and real_qty > 1",
+        "TAKE_PROFIT": "high >= tp2_price"
+      },
+      "short_conditions": {
+        "STOP_LOSS": "high >= stop_loss",
+        "TAKE_PROFIT_TP1_PARTIAL": "not tp1_filled and low <= tp1_price and real_qty > 1",
+        "TAKE_PROFIT": "low <= tp2_price"
+      },
+      "exit_reason_enum": [
+        "STOP_LOSS",
+        "TAKE_PROFIT_TP1",
+        "TAKE_PROFIT_TP1_PARTIAL",
+        "TAKE_PROFIT"
+      ]
+    },
+    "protection": {
+      "max_loss_streak": 3,
+      "cooldown_bars": 48,
+      "cooldown_hours_at_15m": 12,
+      "consec_losses_rule": "pnl > 0 resets; pnl <= 0 increments (computed on exit fill gross PnL)",
+      "global_halt": {
+        "rolling_window": 20,
+        "rolling_min_win": 0.5,
+        "trigger_rule": "when rolling window length >= 20 and rolling win rate < 0.50",
+        "action": "write /logs/halt.json; cancel pending entry/exit; market close open positions; set all strategies halted=True",
+        "records_per_exit_fill_including_tp1_partial": true
+      }
+    },
+    "runtime": {
+      "warmup_bars_okx_rest": 60,
+      "warmup_endpoint": "https://www.okx.com/api/v5/market/candles?instId={symbol}&bar=15m&limit=60",
+      "heartbeat_interval_minutes": 5,
+      "state_files": {
+        "runtime_state": "/logs/runtime_state.json",
+        "rolling_results": "/logs/rolling_results.json",
+        "exit_counts": "/logs/exit_counts.json",
+        "halt": "/logs/halt.json"
+      }
+    }
+  },
+  "live_state_snapshot": {
+    "runtime_state_updated_at_utc": "2026-12-14T13:52:17.079506+00:00",
+    "halted": false,
+    "halt_file_exists": false,
+    "exit_counts": {
+      "STOP_LOSS": 7,
+      "TAKE_PROFIT_TP1": 0,
+      "TAKE_PROFIT_TP1_PARTIAL": 4,
+      "TAKE_PROFIT": 1
+    },
+    "exit_total": 12,
+    "rolling_results": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      1,
+      0,
+      1,
+      0,
+      0
+    ],
+    "rolling_trade_count": 12,
+    "rolling_win_count": 7,
+    "rolling_win_rate": 0.5833333333333334,
+    "equity_history_last": {
+      "ts": "2026-12-14T13:54:06.743749+00:00",
+      "eq": 4942.578602905701,
+      "upl": 0,
+      "total_eq": 61670.951668953516
+    },
+    "symbols_summary": {
+      "BTC-USDT-SWAP": {
+        "in_position": false,
+        "total_trades": 2,
+        "winning_trades": 1,
+        "realized_pnl": 9.63948000000063,
+        "last_signal": {
+          "ts": "2026-12-14T13:45:00.813986+00:00",
+          "score_long": 30.0,
+          "score_short": 60.0,
+          "atr": 308.8319,
+          "atr_ratio": 1.1623,
+          "direction": "SHORT",
+          "score": 60.0
+        }
+      },
+      "ETH-USDT-SWAP": {
+        "in_position": false,
+        "total_trades": 2,
+        "winning_trades": 0,
+        "realized_pnl": -42.88960000000024,
+        "last_signal": {
+          "ts": "2026-12-14T13:45:00.830130+00:00",
+          "score_long": 15.0,
+          "score_short": 45.0,
+          "atr": 8.919,
+          "atr_ratio": 1.1179,
+          "direction": "FLAT",
+          "score": 0.0
+        }
+      },
+      "SOL-USDT-SWAP": {
+        "in_position": false,
+        "total_trades": 1,
+        "winning_trades": 1,
+        "realized_pnl": 9.67999999999995,
+        "last_signal": {
+          "ts": "2026-12-14T13:45:00.809757+00:00",
+          "score_long": 45.0,
+          "score_short": 15.0,
+          "atr": 0.2742,
+          "atr_ratio": 0.9973,
+          "direction": "FLAT",
+          "score": 0.0
+        }
+      },
+      "BNB-USDT-SWAP": {
+        "in_position": false,
+        "total_trades": 3,
+        "winning_trades": 1,
+        "realized_pnl": 13.1389999999999,
+        "last_signal": {
+          "ts": "2026-12-14T13:45:01.331714+00:00",
+          "score_long": 45.0,
+          "score_short": 15.0,
+          "atr": 1.8232,
+          "atr_ratio": 1.1174,
+          "direction": "FLAT",
+          "score": 0.0
+        }
+      }
+    },
+    "runtime_state_raw": {
+      "symbols": {
+        "BTC-USDT-SWAP": {
+          "instrument": "BTC-USDT-SWAP.OKX",
+          "ct_val": 0.01,
+          "price_precision": 1,
+          "risk_pct": 0.01,
+          "min_score": 60.0,
+          "u_max": 0.3,
+          "c_max": 0.3,
+          "max_belief_min": 0.5,
+          "tp1_r": 1.5,
+          "tp2_r": 2.0,
+          "sl_atr_mult": 1.5,
+          "sl_floor_pct": 0.005,
+          "atr_fast": 14,
+          "atr_slow": 50,
+          "atr_ratio_min": 0.45,
+          "atr_ratio_max": 2.0,
+          "ema_fast": 20,
+          "ema_slow": 50,
+          "ema_trend": 96,
+          "vol_sma": 20,
+          "pullback_mult": 0.5,
+          "score_weights": {
+            "trend": 30.0,
+            "volume": 25.0,
+            "clv": 15.0,
+            "atr_regime": 15.0,
+            "pullback": 15.0
+          },
+          "entry_offset_atr": 0.2,
+          "use_market_order": false,
+          "max_pending_bars": 3,
+          "max_loss_streak": 3,
+          "cooldown_bars": 48,
+          "max_concurrent_positions": 4,
+          "in_position": false,
+          "entry_price": 47557.100000000006,
+          "stop_loss": 47557.100000000006,
+          "tp1_price": 47034.405721586394,
+          "tp2_price": 46860.174295448516,
+          "total_trades": 2,
+          "winning_trades": 1,
+          "realized_pnl": 9.63948000000063,
+          "last_signal": {
+            "ts": "2026-12-14T13:45:00.813986+00:00",
+            "score_long": 30.0,
+            "score_short": 60.0,
+            "atr": 308.8319,
+            "atr_ratio": 1.1623,
+            "direction": "SHORT",
+            "score": 60.0
+          }
+        },
+        "ETH-USDT-SWAP": {
+          "instrument": "ETH-USDT-SWAP.OKX",
+          "ct_val": 0.1,
+          "price_precision": 2,
+          "risk_pct": 0.01,
+          "min_score": 60.0,
+          "u_max": 0.3,
+          "c_max": 0.3,
+          "max_belief_min": 0.5,
+          "tp1_r": 1.5,
+          "tp2_r": 2.0,
+          "sl_atr_mult": 1.5,
+          "sl_floor_pct": 0.005,
+          "atr_fast": 14,
+          "atr_slow": 50,
+          "atr_ratio_min": 0.45,
+          "atr_ratio_max": 2.0,
+          "ema_fast": 20,
+          "ema_slow": 50,
+          "ema_trend": 96,
+          "vol_sma": 20,
+          "pullback_mult": 0.5,
+          "score_weights": {
+            "trend": 30.0,
+            "volume": 25.0,
+            "clv": 15.0,
+            "atr_regime": 15.0,
+            "pullback": 15.0
+          },
+          "entry_offset_atr": 0.2,
+          "use_market_order": false,
+          "max_pending_bars": 3,
+          "max_loss_streak": 3,
+          "cooldown_bars": 48,
+          "max_concurrent_positions": 4,
+          "in_position": false,
+          "entry_price": 1484.5,
+          "stop_loss": 1484.5,
+          "tp1_price": 1503.9321894432762,
+          "tp2_price": 1510.4095859243685,
+          "total_trades": 2,
+          "winning_trades": 0,
+          "realized_pnl": -42.88960000000024,
+          "last_signal": {
+            "ts": "2026-12-14T13:45:00.830130+00:00",
+            "score_long": 15.0,
+            "score_short": 45.0,
+            "atr": 8.919,
+            "atr_ratio": 1.1179,
+            "direction": "FLAT",
+            "score": 0.0
+          }
+        },
+        "SOL-USDT-SWAP": {
+          "instrument": "SOL-USDT-SWAP.OKX",
+          "ct_val": 1.0,
+          "price_precision": 2,
+          "risk_pct": 0.01,
+          "min_score": 58.0,
+          "u_max": 0.3,
+          "c_max": 0.3,
+          "max_belief_min": 0.5,
+          "tp1_r": 1.5,
+          "tp2_r": 2.0,
+          "sl_atr_mult": 1.5,
+          "sl_floor_pct": 0.005,
+          "atr_fast": 14,
+          "atr_slow": 50,
+          "atr_ratio_min": 0.45,
+          "atr_ratio_max": 2.0,
+          "ema_fast": 20,
+          "ema_slow": 50,
+          "ema_trend": 96,
+          "vol_sma": 20,
+          "pullback_mult": 0.5,
+          "score_weights": {
+            "trend": 30.0,
+            "volume": 25.0,
+            "clv": 15.0,
+            "atr_regime": 15.0,
+            "pullback": 15.0
+          },
+          "entry_offset_atr": 0.2,
+          "use_market_order": false,
+          "max_pending_bars": 3,
+          "max_loss_streak": 3,
+          "cooldown_bars": 48,
+          "max_concurrent_positions": 4,
+          "in_position": false,
+          "entry_price": 57.49,
+          "stop_loss": 57.811731567459404,
+          "tp1_price": 57.007402648810896,
+          "tp2_price": 56.84653686508119,
+          "total_trades": 1,
+          "winning_trades": 1,
+          "realized_pnl": 9.67999999999995,
+          "last_signal": {
+            "ts": "2026-12-14T13:45:00.809757+00:00",
+            "score_long": 45.0,
+            "score_short": 15.0,
+            "atr": 0.2742,
+            "atr_ratio": 0.9973,
+            "direction": "FLAT",
+            "score": 0.0
+          }
+        },
+        "BNB-USDT-SWAP": {
+          "instrument": "BNB-USDT-SWAP.OKX",
+          "ct_val": 0.01,
+          "price_precision": 1,
+          "risk_pct": 0.01,
+          "min_score": 60.0,
+          "u_max": 0.3,
+          "c_max": 0.3,
+          "max_belief_min": 0.5,
+          "tp1_r": 1.5,
+          "tp2_r": 2.0,
+          "sl_atr_mult": 1.5,
+          "sl_floor_pct": 0.005,
+          "atr_fast": 14,
+          "atr_slow": 50,
+          "atr_ratio_min": 0.45,
+          "atr_ratio_max": 2.0,
+          "ema_fast": 20,
+          "ema_slow": 50,
+          "ema_trend": 96,
+          "vol_sma": 20,
+          "pullback_mult": 0.5,
+          "score_weights": {
+            "trend": 30.0,
+            "volume": 25.0,
+            "clv": 15.0,
+            "atr_regime": 15.0,
+            "pullback": 15.0
+          },
+          "entry_offset_atr": 0.2,
+          "use_market_order": false,
+          "max_pending_bars": 3,
+          "max_loss_streak": 3,
+          "cooldown_bars": 48,
+          "max_concurrent_positions": 4,
+          "in_position": false,
+          "entry_price": 446.3,
+          "stop_loss": 449.1796719250094,
+          "tp1_price": 441.98049211248593,
+          "tp2_price": 440.54065614998126,
+          "total_trades": 3,
+          "winning_trades": 1,
+          "realized_pnl": 13.1389999999999,
+          "last_signal": {
+            "ts": "2026-12-14T13:45:01.331714+00:00",
+            "score_long": 45.0,
+            "score_short": 15.0,
+            "atr": 1.8232,
+            "atr_ratio": 1.1174,
+            "direction": "FLAT",
+            "score": 0.0
+          }
+        }
+      },
+      "exit_counts": {
+        "STOP_LOSS": 7,
+        "TAKE_PROFIT_TP1": 0,
+        "TAKE_PROFIT_TP1_PARTIAL": 4,
+        "TAKE_PROFIT": 1
+      },
+      "updated_at": "2026-12-14T13:52:17.079506+00:00",
+      "exit_total": 12
+    }
+  },
+  "checksums": {
+    "strategy_sha256": "4cca7726805dec8d24cddfc7bffcbcff54b801ee58648fd7d94dde9054497ac6",
+    "runtime_state_sha256": "d39a77dfed1edef21e92a0f3f0643b6206914a5fff9ab648847e28759dd5ccb4",
+    "rolling_results_sha256": "47137314b7f9a22cb5e73567491204e29a3dca1d06ef7f2f359d3c75fb06cdce",
+    "exit_counts_sha256": "d9c606d9bd863e1ec1188b5cf2c47bd90045acfd3728b3a4b49eea06497a0434"
+  }
+}
