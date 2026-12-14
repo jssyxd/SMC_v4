@@ -81,6 +81,8 @@ def _parse_log_ts(line: str) -> Optional[datetime]:
     if not m:
         return None
     raw = m.group(1).replace("Z", "+00:00")
+    # Python 3.9 fromisoformat handles at most microseconds; strategy logs carry ns.
+    raw = re.sub(r"(\.\d{6})\d+", r"\1", raw)
     try:
         return datetime.fromisoformat(raw).astimezone(timezone.utc)
     except ValueError:
