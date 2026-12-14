@@ -44,8 +44,9 @@ _SIGNAL_RE = re.compile(
     r"\s*Gate Passed:\s*(?P<passed>True|False)"
 )
 _TRADE_RE = re.compile(
-    r"(ENTRY FILLED|TP1 TARGET FILLED|TP2 TARGET FILLED|ROUND CLOSED|Submitting FLATTEN|"
-    r"FLATTEN FILL|GLOBAL HALT|Order REJECTED|Order DENIED|HALT flatten|STOP_LOSS|TAKE_PROFIT)"
+    r"(ENTRY CONFIRMED ON_ORDER_FILLED|ENTRY FILLED|OrderFilled\(|TP1 TARGET FILLED|TP2 TARGET FILLED|"
+    r"ROUND CLOSED|Submitting FLATTEN|FLATTEN FILL|GLOBAL HALT|Order REJECTED|Order DENIED|"
+    r"HALT flatten|STOP_LOSS|TAKE_PROFIT|Submitted TP1|Submitted TP2)"
 )
 _ERROR_RE = re.compile(r"\[(ERROR|CRITICAL)\]|Traceback|Exception")
 _WARN_RE = re.compile(r"\[WARN\]")

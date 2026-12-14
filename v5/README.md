@@ -52,6 +52,14 @@ Deployed risk-control code SHA-256 is recorded in `docs/session_logs/2026-12-14_
 - Shadow model: signal bar from log timestamp (bar-close aligned), OKX official 15m candles, entry limit at signal close ±0.20×ATR14 valid next 3 bars, R=max(1.5×ATR14, 0.5%), TP1 1.5R 30%, TP2 2.0R 70%, SL 1.0R; bar-level conservative SL priority when SL and TP touch in the same bar. Unresolved signals stay `OPEN`/`WAITING_*` and are re-evaluated each minute. Outcomes: `NO_FILL`, `SL`, `TP2`, `TP2_AFTER_TP1`, `TP1_FALLBACK`, `TP1_THEN_SL`, `TIMEOUT_*`.
 - Watchdog on VPS: `/opt/nautilus/watchdog_5h.py` (systemd `okx-watchdog-5h.service`), started 2026-12-14 15:18:06 UTC for 18000s, ends 20:18:06 UTC; writes `/opt/nautilus/logs/watchdog_5h.jsonl` and `/opt/nautilus/logs/watchdog_5h_summary.json`. Expected strategy SHA-256 `a37f8563c3ed65cd140f6c59cc029fa59413f05b253f22ddffa71ee306ce77b6`.
 
+### 5-hour watchdog result (2026-12-14 15:18:06Z -> 20:18:06Z)
+
+- 301 polls, elapsed 18000s, container restarts 0, shadow service active, code hash matched, 0 incidents.
+- Signals: 24 total, 2 gate passed, 22 rejected; shadow log 22 rows, 7 closed outcomes (`SL` 3, `TP2` 1, `NO_FILL` 3; sum -1.15R, mean -0.1643R), 13 OPEN, 2 WAITING_FIRST_BAR.
+- Actual entries: SOL SHORT 90 @ 57.19 filled 17:01:36Z (commission 1.02942 USDT), BTC SHORT 6 @ 46754.90 filled 17:15:11Z (commission 0.56105880 USDT); both still open at 20:18Z, TP1/TP2 resting, 0 closed rounds, 0 realized PnL.
+- Log noise: 3 known startup reduce-only reconciliation ERROR lines (fill 4907189174/5/6), 9 WARN (8 WebSocket resets + 1 connection closed by peer), all auto-reconnected.
+- Bugs found/fixed: shadow logger initially dropped ANSI/nanosecond strategy log timestamps (fixed in `84e5ac0`); 5h watchdog initially missed `ENTRY CONFIRMED ON_ORDER_FILLED` in `_TRADE_RE` (fixed in this repo so future watchdog runs record entries; 5h summary's `trade_events` was empty while actual runtime logs show SOL/BTC entries).
+
 ## Cutover checklist
 
 1. Stop `nautilus-okx-demo` container.
