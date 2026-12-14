@@ -38,9 +38,19 @@ Deployed risk-control code SHA-256 is recorded in `docs/session_logs/2026-12-14_
 - `strategy/smc_live_trader_logparams.py` — v5 live strategy.
 - `strategy/frozen_params.py` — frozen contract for v5 (`v5.0.0-target-price-tp1-30-tp2-70-fallback-tp1`).
 - `configs/frozen_params.json` — machine-readable frozen parameters.
-- `deploy/cutover_reset.py` — one-time cutover helper: cancels OKX demo pending orders, market-closes open SWAP positions, verifies flat.
-- `deploy/snapshot_server.py` — update adding version-cutoff filtering for OKX fills/positions/funding and equity history.
-- `dashboard/index.html` — SMC v5 dashboard labels/parameter panel.
+- `v5/deploy/cutover_reset.py` — one-time cutover helper: cancels OKX demo pending orders, market-closes open SWAP positions, verifies flat.
+- `v5/deploy/rejected_signal_shadow.py` — standalone VPS script that parses `SIGNAL ... Gate Passed: False` from container logs, reconstructs OKX 15m bars, simulates the v5 shadow outcome, and updates `rejected_signals_shadow.jsonl` / `_summary.json`.
+- `v5/deploy/okx-rejected-shadow.service` — systemd unit running the shadow logger every 60s.
+- `v5/deploy/watchdog_5h.py` + `v5/deploy/okx-watchdog-5h.service` — 5-hour VPS watchdog collecting container/service health, errors, signals, trades, runtime state, shadow outcomes every 60s.
+- `v5/deploy/snapshot_server.py` — update adding version-cutoff filtering for OKX fills/positions/funding and equity history.
+- `v5/dashboard/index.html` — SMC v5 dashboard labels/parameter panel.
+
+## Rejected-signal shadow log and watchdog
+
+- Script on VPS: `/opt/nautilus/rejected_signal_shadow.py` (systemd `okx-rejected-shadow.service`, active, 60s loop).
+- Log file: `/opt/nautilus/logs/rejected_signals_shadow.jsonl`; summary `/opt/nautilus/logs/rejected_signals_shadow_summary.json`.
+- Shadow model: signal bar from log timestamp (bar-close aligned), OKX official 15m candles, entry limit at signal close ±0.20×ATR14 valid next 3 bars, R=max(1.5×ATR14, 0.5%), TP1 1.5R 30%, TP2 2.0R 70%, SL 1.0R; bar-level conservative SL priority when SL and TP touch in the same bar. Unresolved signals stay `OPEN`/`WAITING_*` and are re-evaluated each minute. Outcomes: `NO_FILL`, `SL`, `TP2`, `TP2_AFTER_TP1`, `TP1_FALLBACK`, `TP1_THEN_SL`, `TIMEOUT_*`.
+- Watchdog on VPS: `/opt/nautilus/watchdog_5h.py` (systemd `okx-watchdog-5h.service`), started 2026-12-14 15:18:06 UTC for 18000s, ends 20:18:06 UTC; writes `/opt/nautilus/logs/watchdog_5h.jsonl` and `/opt/nautilus/logs/watchdog_5h_summary.json`. Expected strategy SHA-256 `a37f8563c3ed65cd140f6c59cc029fa59413f05b253f22ddffa71ee306ce77b6`.
 
 ## Cutover checklist
 

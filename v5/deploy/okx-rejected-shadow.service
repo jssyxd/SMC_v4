@@ -1,0 +1,15 @@
+[Unit]
+Description=SMC v5 rejected-signal shadow outcome logger
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/nautilus/rejected_signal_shadow.py --loop --interval 60 --log-since 6h
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

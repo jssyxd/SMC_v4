@@ -1,0 +1,14 @@
+[Unit]
+Description=SMC v5 5-hour VPS watchdog
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/nautilus/watchdog_5h.py --duration 18000 --interval 60
+Restart=no
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
