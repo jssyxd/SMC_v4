@@ -297,7 +297,10 @@ python make_report.py
 
 ### 10.1 从 GitHub 导入
 
-Vercel 控制台新建项目，导入 `jssyxd/SMC_v4`，Root Directory 填 `dashboard`。
+生产项目 `smc-v4-dashboard` 已连接 `jssyxd/SMC_v4`，Root Directory = `dashboard`，生产域名
+`https://smc-v4-dashboard.vercel.app`。往 `main` 推送即自动部署，无需任何手动认领。
+
+若需重建：Vercel 控制台新建项目，导入 `jssyxd/SMC_v4`，Root Directory 填 `dashboard`。
 
 框架预设选 Other，Build Command 留空，Output Directory 留空。`dashboard/vercel.json` 已声明无构建，`api/` 下的函数会被识别为 Vercel Serverless Function。
 
