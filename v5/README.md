@@ -37,6 +37,15 @@ Shared dashboard and snapshot infrastructure live in the repository root (`dashb
 6. Restart `okx-snapshot.service` and `nautilus-okx-demo` (`docker compose up -d`).
 7. Smoke: container logs show 4 strategies active with `version=v5.0.0...`, `QUOTE FEED ACTIVE`; `runtime_state.json` zeros counters with new exit fields; `/status` has zero positions/orders and post-cutover fills only; dashboard and Vercel show SMC v5.
 
+## Deployment record (2026-12-14 UTC)
+
+- Cutover at `2026-12-14T14:21:13Z`; `stats_since_utc` recorded in `/opt/nautilus/logs/version.json`.
+- Pending orders canceled and open positions market-closed before reset: `FLAT_OK canceled_initial=0 closed_initial=0 pending=0 positions=0`.
+- Logs cleared: runtime_state, exit_counts, rolling_results, halt, equity_history.
+- Deployed strategy SHA-256: `12998ec28469a97dfd2262d048fcffcfdb3a399500668e5bc302d1ffad22df3c`.
+- Smoke: container `nautilus-okx-demo` up; all 4 strategies active with v5 version; quote feed active for all 4 symbols; exit counters all zero; 0 positions / 0 pending orders; equity history has one fresh baseline point.
+- Dashboard: `https://smc-v4-dashboard.vercel.app` reports SMC v5 and post-cutover runtime/status with zero counters and no old fills.
+
 ## Backtest reference (13-day sample, not an OOS guarantee)
 
 From the same fixed backtest engine (cancel_order bug fixed), target-price TP1 30% / TP2 70% / fallback TP1: final balance 109,767.76 USDT, net +15,419.31 USDT, 168 legs, 65.48% leg win rate, max DD -6,011.47 USDT vs log-parameter baseline +415.24 USDT. Single-window result; paper/demo forward validation is required before treating it as edge.
