@@ -14,8 +14,9 @@ NautilusTrader 事件驱动策略：OKX USDT 永续 **BTC / ETH / SOL / BNB**，
 
 | 项 | 内容 |
 |---|---|
-| 当前保留版本 | **v4.0.0**：IF-1b（TP1 平 50% + 保本）+ 单标的 3 连亏 48 根冷却 + 1.5×ATR + 回踩 0.50 |
-| 实盘入口 | `strategy/smc_live_trader_logparams.py` |
+| 当前部署版本 | **v5**：目标价出场（TP1 1.5R 平 30%、TP2 2.0R 平剩余 70%、未到 TP2 首次回落 TP1 平剩余；不移动保本止损）；见 [`v5/README.md`](v5/README.md) |
+| v4 保留版本 | **v4.0.0**：IF-1b（TP1 平 50% + 保本）+ 单标的 3 连亏 48 根冷却 + 1.5×ATR + 回踩 0.50 |
+| 实盘入口（v4 基线） | `strategy/smc_live_trader_logparams.py` |
 | 归档基线 | `strategy/smc_live_trader_v2_archived.py`（70 分阈值 / 0.28 门控 / 3.2R） |
 | 回测引擎 | NautilusTrader（实盘目标 1.221，回测验证环境 1.219） |
 | 数据源 | CryptoHFTData（OKX 永续逐笔）→ 15m 治理湖；OKX 官方 K 线对账 |

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SMC v4 · OKX Demo Watch</title>
+<title>SMC v5 · OKX Demo Watch</title>
 <style>
   :root {
     --bg: #080b12; --panel: #101725; --panel2: #0c121d; --line: #1d2a3d;
@@ -69,7 +69,7 @@
     <div class="brand">
       <div class="dot"></div>
       <div>
-        <h1>SMC v4 · OKX Demo Watch</h1>
+        <h1>SMC v5 · OKX Demo Watch</h1>
         <div class="sub">4-asset 15m · read-only account view</div>
       </div>
     </div>
@@ -300,9 +300,12 @@
 
   const EXIT_LABELS = {
     STOP_LOSS: "止损 SL",
-    TAKE_PROFIT_TP1: "止盈 TP1",
-    TAKE_PROFIT_TP1_PARTIAL: "止盈 TP1 部分",
-    TAKE_PROFIT: "止盈 TP2",
+    TAKE_PROFIT_TP1: "止盈 TP1（30%，目标价）",
+    TAKE_PROFIT_TP2: "止盈 TP2（70%，目标价）",
+    TAKE_PROFIT_TP1_FALLBACK: "回落 TP1 平剩余（目标价触发）",
+    GLOBAL_HALT: "全局停机平仓",
+    TAKE_PROFIT_TP1_PARTIAL: "止盈 TP1 部分（v4 旧）",
+    TAKE_PROFIT: "止盈 TP2（v4 旧）",
   };
 
   function paramRows(rt) {
@@ -312,7 +315,9 @@
     const rows = [];
     const first = syms[names[0]];
     const w = first.score_weights || {};
-    rows.push(["评分模型", "100 分制加权评分（无 z-score）", "strategy/smc_live_trader_logparams.py"]);
+    rows.push(["策略版本", first.strategy_version || "v5", "v5/strategy/smc_live_trader_logparams.py"]);
+    rows.push(["出场模式", first.exit_mode || "target_price_tp1_30_tp2_70_fallback_tp1", "v5 固定"]);
+    rows.push(["评分模型", "100 分制加权评分（无 z-score）", "v5/strategy/smc_live_trader_logparams.py"]);
     rows.push(["评分权重 趋势/量能/CLV/ATR区间/回踩",
       `${w.trend} / ${w.volume} / ${w.clv} / ${w.atr_regime} / ${w.pullback}`, "SMCFeatures"]);
     rows.push(["ATR 快/慢", `${first.atr_fast} / ${first.atr_slow}`, "SMCFeatures"]);
@@ -325,9 +330,13 @@
     rows.push(["狄利克雷 C 门控", `C < ${first.c_max}`, "EvidentialFilter"]);
     rows.push(["最大信度下限", String(first.max_belief_min), "EvidentialFilter"]);
     rows.push(["单笔风险 risk_pct", `${(first.risk_pct * 100).toFixed(2)}%`, "运行配置"]);
-    rows.push(["止损", `${first.sl_atr_mult} × ATR${first.atr_fast}，不低于 ${(first.sl_floor_pct * 100).toFixed(1)}%`, "SMC v4 固定"]);
-    rows.push(["TP1", `${first.tp1_r}R，平 50%，剩余止损移到保本`, "SMC v4 固定"]);
-    rows.push(["TP2", `${first.tp2_r}R，平剩余`, "SMC v4 固定"]);
+    const tp1Pct = first.tp1_partial_fraction != null ? (first.tp1_partial_fraction * 100).toFixed(0) : "30";
+    const tp2Pct = first.tp2_fraction != null ? (first.tp2_fraction * 100).toFixed(0) : "70";
+    rows.push(["止损", `${first.sl_atr_mult} × ATR${first.atr_fast}，不低于 ${(first.sl_floor_pct * 100).toFixed(1)}%`, "v5 固定"]);
+    rows.push(["TP1", `${first.tp1_r}R，平 ${tp1Pct}%，限价目标价成交`, "v5 固定"]);
+    rows.push(["TP2", `${first.tp2_r}R，平 ${tp2Pct}%，限价目标价成交`, "v5 固定"]);
+    rows.push(["回落 TP1", `未到 TP2 首次回落 TP1 → 平剩余 ${tp2Pct}%（TP1 触发，市价平仓）`, "v5 固定"]);
+    rows.push(["TP1 后保本", first.breakeven_after_tp1 ? "是" : "否，保留原 SL", "v5 固定"]);
     rows.push(["挂单偏移", `${first.entry_offset_atr} ATR，限价 GTC，${first.max_pending_bars} 根未成交撤单`, "运行配置"]);
     rows.push(["熔断/冷却", `${first.max_loss_streak} 连亏 → ${first.cooldown_bars} 根 15m`, "运行配置"]);
     rows.push(["并发上限", String(first.max_concurrent_positions), "PortfolioCoordinator"]);

@@ -32,6 +32,7 @@ CACHE_TTL = 2.0
 HISTORY_PATH = Path("/opt/nautilus/equity_history.jsonl")
 DASHBOARD_DIR = Path("/opt/dashboard")
 RUNTIME_PATH = Path("/opt/nautilus/logs/runtime_state.json")
+VERSION_PATH = Path("/opt/nautilus/logs/version.json")
 SAMPLE_SECONDS = 60
 
 _CACHE = {"ts": 0.0, "body": None}
@@ -65,6 +66,43 @@ def _ts(value) -> int:
     try:
         return int(value)
     except (TypeError, ValueError):
+        return 0
+
+
+def _version_info() -> dict:
+    try:
+        if VERSION_PATH.exists():
+            data = json.loads(VERSION_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _stats_since_ms() -> int:
+    info = _version_info()
+    value = info.get("stats_since_utc")
+    if not value:
+        return 0
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except Exception:
+        return 0
+
+
+def _iso_ms(value) -> int:
+    if not value:
+        return 0
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except Exception:
         return 0
 
 
@@ -289,9 +327,14 @@ def _trade_pnl() -> dict:
     now = time.time()
     if _TRADE_CACHE["body"] is not None and now - _TRADE_CACHE["ts"] < TRADE_CACHE_TTL:
         return _TRADE_CACHE["body"]
+    since_ms = _stats_since_ms()
     fills = _get(PATHS["fills"]).get("data", [])
     positions = _get(PATHS["positions_history"]).get("data", [])
     funding = _get(PATHS["funding_bills"]).get("data", [])
+    if since_ms > 0:
+        fills = [f for f in fills if _ts(f.get("fillTime")) >= since_ms]
+        positions = [p for p in positions if _ts(p.get("cTime")) >= since_ms]
+        funding = [b for b in funding if _ts(b.get("ts")) >= since_ms]
     body = _attribute_pnl(fills, positions, funding)
     _TRADE_CACHE.update(ts=now, body=body)
     return body
@@ -376,6 +419,7 @@ def _snapshot() -> dict:
             "pending_orders": len(order_rows),
             "fills": len(fill_rows),
         },
+        "version": _version_info(),
     }
     _append_history({
         "ts": snap["ts"],
@@ -397,6 +441,9 @@ def _history() -> dict:
                     continue
     except Exception:
         pass
+    since_ms = _stats_since_ms()
+    if since_ms > 0:
+        points = [p for p in points if _iso_ms(p.get("ts")) >= since_ms]
     points = points[-2000:]
     peak = None
     max_dd = 0.0

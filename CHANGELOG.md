@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/), versioning: SemVer.
 
+## [5.0.0] — 2026-12-14
+
+### Changed
+- Live exit geometry switched to target-price exits: TP1 (1.5R) closes 30% by reduce-only LIMIT at TP1, TP2 (2.0R) closes remaining 70% by LIMIT at TP2; if TP2 is not reached, the first return to TP1 after moving beyond TP1 flattens the remaining 70% (quote-tick monitor + 15m bar backstop); original SL stays, no breakeven move.
+- Pending-entry timeout and exit cancellation now track Order objects and cancel via ClientOrderId; exit legs are matched by client order id (TP1/TP2 limit orders, flatten order).
+- Dashboard and snapshot API updated to SMC v5; stats can be reset at cutover via `/opt/nautilus/logs/version.json` (`stats_since_utc`) filtering old fills/positions/funding and equity history.
+
+### Added
+- `v5/` versioned deployment artifact (`strategy/`, `configs/`, `deploy/cutover_reset.py`, `deploy/snapshot_server.py`, `dashboard/`, README).
+- `v5/deploy/cutover_reset.py` to cancel pending orders, market-close positions, verify flat during version reset.
+
 ## [4.2.0] — 2026-12-13
 
 ### Added
