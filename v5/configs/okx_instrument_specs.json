@@ -1,0 +1,64 @@
+{
+  "schema": "okx_swap_instrument_specs_v1",
+  "verified_at_utc": "2026-12-15T03:15:00Z",
+  "source": "https://www.okx.com/api/v5/public/instruments?instType=SWAP",
+  "sizing_mode": "usdt_equity_to_contracts_lot_aware_v1",
+  "formula": {
+    "risk_budget_usdt": "free_USDT * risk_pct * weight * candidate_count",
+    "raw_risk_contracts": "risk_budget_usdt / (sl_dist * ctVal)",
+    "alloc_margin_usdt": "free_USDT * 0.90 * weight",
+    "max_margin_contracts": "floor_to_lot(alloc_margin_usdt * 3 / (price * ctVal), lotSz)",
+    "contracts": "floor_to_lot(min(raw_risk_contracts, max_margin_contracts, 500), lotSz)",
+    "skip_rule": "if contracts < minSz then skip entry; never force 1 contract",
+    "quantity_precision": "fractional contracts aligned to lotSz, sent via Quantity.from_str()",
+    "tp_split": "TP1 30% of entry contracts floored to lotSz, remainder TP2; lot-aligned; skip leg below minSz"
+  },
+  "instruments": {
+    "BTC-USDT-SWAP": {
+      "ctVal": 0.01,
+      "ctValCcy": "BTC",
+      "minSz": 0.01,
+      "lotSz": 0.01,
+      "tickSz": 0.1,
+      "min_order_base": 0.0001,
+      "min_order_unit": "BTC",
+      "approx_min_order_usdt_at_2026_12_15_03_40Z": 4.54
+    },
+    "ETH-USDT-SWAP": {
+      "ctVal": 0.1,
+      "ctValCcy": "ETH",
+      "minSz": 0.01,
+      "lotSz": 0.01,
+      "tickSz": 0.01,
+      "min_order_base": 0.001,
+      "min_order_unit": "ETH",
+      "approx_min_order_usdt_at_2026_12_15_03_40Z": 1.38
+    },
+    "SOL-USDT-SWAP": {
+      "ctVal": 1,
+      "ctValCcy": "SOL",
+      "minSz": 0.01,
+      "lotSz": 0.01,
+      "tickSz": 0.01,
+      "min_order_base": 0.01,
+      "min_order_unit": "SOL",
+      "approx_min_order_usdt_at_2026_12_15_03_40Z": 0.55
+    },
+    "BNB-USDT-SWAP": {
+      "ctVal": 0.01,
+      "ctValCcy": "BNB",
+      "minSz": 1,
+      "lotSz": 1,
+      "tickSz": 0.01,
+      "min_order_base": 0.01,
+      "min_order_unit": "BNB",
+      "approx_min_order_usdt_at_2026_12_15_03_40Z": 4.35
+    }
+  },
+  "notes": [
+    "OKX minimum order size differs by contract: BTC/ETH/SOL lotSz=minSz=0.01 contract; BNB minSz=lotSz=1 contract.",
+    "BTC 1 contract = 0.01 BTC; min order = 0.01 contract = 0.0001 BTC (~4.54 USDT at verification price).",
+    "Live dayuan account ~389 USDT: 1% risk budget ~3.89 USDT; BTC sizing ~1.04 contracts (not 1 integer contract forced); account free USDT drives sizing.",
+    "Instrument specs are refreshed from OKX public instruments at strategy startup with these values as verified fallback."
+  ]
+}

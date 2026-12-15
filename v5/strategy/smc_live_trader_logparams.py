@@ -27,6 +27,7 @@ import logging
 import urllib.request
 import json
 from dataclasses import dataclass
+from decimal import Decimal, ROUND_DOWN
 from enum import Enum
 from pathlib import Path
 from collections import deque
@@ -82,6 +83,99 @@ logging.basicConfig(
 logger = logging.getLogger("PROD-MATRIX")
 OKX_ENVIRONMENT_NAME = os.environ.get("OKX_ENVIRONMENT", "DEMO").strip().upper()
 OKX_ACCOUNT_ID = os.environ.get("OKX_ACCOUNT_ID", "OKX-DEMO-001").strip()
+SIZING_MODE = "usdt_equity_to_contracts_lot_aware_v1"
+
+# Verified from OKX /api/v5/public/instruments?instType=SWAP on 2026-12-15.
+DEFAULT_INSTRUMENT_SPECS = {
+    "BTC-USDT-SWAP": {"ct_val": Decimal("0.01"), "min_sz": Decimal("0.01"), "lot_sz": Decimal("0.01"), "tick_sz": Decimal("0.1")},
+    "ETH-USDT-SWAP": {"ct_val": Decimal("0.1"), "min_sz": Decimal("0.01"), "lot_sz": Decimal("0.01"), "tick_sz": Decimal("0.01")},
+    "SOL-USDT-SWAP": {"ct_val": Decimal("1"), "min_sz": Decimal("0.01"), "lot_sz": Decimal("0.01"), "tick_sz": Decimal("0.01")},
+    "BNB-USDT-SWAP": {"ct_val": Decimal("0.01"), "min_sz": Decimal("1"), "lot_sz": Decimal("1"), "tick_sz": Decimal("0.01")},
+}
+INSTRUMENT_SPECS: dict = {k: dict(v) for k, v in DEFAULT_INSTRUMENT_SPECS.items()}
+INSTRUMENT_SPECS_SOURCE = "verified_defaults_2026-12-15"
+
+
+def load_instrument_specs() -> None:
+    """Refresh ctVal/minSz/lotSz/tickSz from OKX public instruments endpoint."""
+    global INSTRUMENT_SPECS_SOURCE
+    try:
+        req = urllib.request.Request(
+            "https://www.okx.com/api/v5/public/instruments?instType=SWAP",
+            headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode())
+        loaded = 0
+        for x in data.get("data", []):
+            sym = x.get("instId")
+            if sym not in INSTRUMENT_SPECS:
+                continue
+            ct = Decimal(str(x.get("ctVal")))
+            mn = Decimal(str(x.get("minSz")))
+            lot = Decimal(str(x.get("lotSz")))
+            tick = Decimal(str(x.get("tickSz")))
+            if ct > 0 and mn > 0 and lot > 0 and tick > 0:
+                INSTRUMENT_SPECS[sym] = {"ct_val": ct, "min_sz": mn, "lot_sz": lot, "tick_sz": tick}
+                loaded += 1
+        if loaded:
+            INSTRUMENT_SPECS_SOURCE = "okx_public_instruments"
+            logger.info(f"[SIZING] Loaded OKX instrument specs ({loaded}/4): " +
+                        ", ".join(f"{s}:ctVal={v['ct_val']},minSz={v['min_sz']},lotSz={v['lot_sz']}" for s, v in INSTRUMENT_SPECS.items()))
+    except Exception as exc:
+        logger.warning(f"[SIZING] Failed to fetch OKX instrument specs, using verified defaults: {exc}")
+
+
+def get_instrument_spec(symbol: str) -> dict:
+    return INSTRUMENT_SPECS.get(symbol, DEFAULT_INSTRUMENT_SPECS.get(symbol, {
+        "ct_val": Decimal("0.01"), "min_sz": Decimal("0.01"), "lot_sz": Decimal("0.01"), "tick_sz": Decimal("0.01")
+    }))
+
+
+def floor_to_lot(qty: Decimal, lot: Decimal) -> Decimal:
+    if lot <= 0:
+        return qty
+    return (qty / lot).to_integral_value(rounding=ROUND_DOWN) * lot
+
+
+def qty_str(qty: Decimal) -> str:
+    s = format(qty, "f")
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return s or "0"
+
+
+def qty_to_quantity(qty: Decimal) -> Quantity:
+    return Quantity.from_str(qty_str(qty))
+
+
+def compute_order_contracts(symbol: str, equity_usdt: float, risk_budget_usdt: float,
+                            alloc_margin_usdt: float, price: float, sl_dist: float) -> dict:
+    """Infer OKX order contracts from USDT equity/risk and verified instrument lot specs."""
+    spec = get_instrument_spec(symbol)
+    ct_val, min_sz, lot_sz = spec["ct_val"], spec["min_sz"], spec["lot_sz"]
+    equity_d = Decimal(str(equity_usdt))
+    alloc_d = Decimal(str(alloc_margin_usdt))
+    risk_d = Decimal(str(risk_budget_usdt))
+    price_d = Decimal(str(price))
+    sl_d = Decimal(str(sl_dist))
+    margin_per_ct = (price_d * ct_val) / Decimal("3")
+    max_by_margin = floor_to_lot(alloc_d / margin_per_ct, lot_sz) if margin_per_ct > 0 else Decimal("0")
+    risk_per_ct = sl_d * ct_val
+    raw_risk_cts = (risk_d / risk_per_ct) if risk_per_ct > 0 else Decimal("0")
+    target_risk_cts = floor_to_lot(raw_risk_cts, lot_sz)
+    contracts = floor_to_lot(min(target_risk_cts, max_by_margin, Decimal("500")), lot_sz)
+    skip_reason = None
+    if contracts <= 0 or contracts < min_sz:
+        skip_reason = f"below_min_sz(minSz={min_sz},lotSz={lot_sz})"
+    return {
+        "symbol": symbol, "spec": spec, "equity_usdt": equity_d, "risk_budget_usdt": risk_d,
+        "alloc_margin_usdt": alloc_d, "margin_per_contract": margin_per_ct,
+        "max_contracts_by_margin": max_by_margin, "risk_per_contract": risk_per_ct,
+        "raw_risk_contracts": raw_risk_cts, "target_risk_contracts": target_risk_cts,
+        "contracts": contracts, "notional_usdt": contracts * price_d * ct_val,
+        "margin_usdt": contracts * margin_per_ct, "skip_reason": skip_reason,
+    }
 
 
 # ─── Global Portfolio Exposure Coordinator ────────────────────────────────────
@@ -170,12 +264,13 @@ class PortfolioCoordinator:
         free_bal = None
         if account is not None:
             free_bal = account.balance_free(Currency.from_str("USDT"))
-            equity = float(free_bal.as_double()) if free_bal is not None else 100000.0
-        else:
-            equity = 100000.0
-
+        equity = float(free_bal.as_double()) if free_bal is not None else 0.0
+        if equity <= 0.0:
+            logger.warning(f"[PORTFOLIO-COORDINATOR] No free USDT balance for account {OKX_ACCOUNT_ID}; cancel batch sizing.")
+            return
+        equity_d = Decimal(str(equity))
         logger.info(
-            f"[PORTFOLIO-COORDINATOR] >>> 触发并发开仓批处理分配 <<< 共有 {x} 个标的产生信号 | 账户可用余额: {equity:.2f} USDT"
+            f"[PORTFOLIO-COORDINATOR] >>> 触发并发开仓批处理分配 <<< 共有 {x} 个标的产生信号 | 账户可用余额: {equity:.2f} USDT | sizing={SIZING_MODE}"
         )
 
         # 1. 计算总得分与权重 (分数相同则完全平分)
@@ -186,9 +281,9 @@ class PortfolioCoordinator:
             weights = {c["symbol"]: c["score"] / total_score for c in candidates}
 
         # 可分配保证金池 (预留 10% 缓冲区防滑点和手续费)
-        pool_margin = equity * 0.90
+        pool_margin = equity_d * Decimal("0.90")
 
-        # 2. 为每个标的按权重分配保证金并计算张数，同时批量下单
+        # 2. 用账户 USDT 资金、风险预算、OKX 合约规格逆推小数张数
         for cand in candidates:
             strat = cand["strategy"]
             sym = cand["symbol"]
@@ -197,35 +292,41 @@ class PortfolioCoordinator:
             sl_dist = cand["sl_dist"]
             direction = cand["direction"]
             score = cand["score"]
+            spec = get_instrument_spec(sym)
 
-            # 该标的分配到的保证金上限
-            alloc_margin = pool_margin * w
-
-            # 估算单张合约所需保证金 (以 3x 杠杆为例)
-            margin_per_ct = (c_price * strat.cfg.ct_val) / 3.0
-            max_cts_by_margin = math.floor(alloc_margin / (margin_per_ct + 1e-9))
-
-            # 理论单笔风险预算 (基于分配权重切分)
-            risk_budget = (equity * strat.cfg.risk_pct) * (w * x)
-            risk_per_ct = sl_dist * strat.cfg.ct_val
-            target_cts_risk = math.floor(risk_budget / (risk_per_ct + 1e-9)) if risk_per_ct > 0 else 1
-
-            # 逐仓模式残值弹性适配：以分配到的可用保证金为上限，剩余多少开多少
-            contracts = max(1, min(target_cts_risk, max_cts_by_margin, 500))
-
-            if max_cts_by_margin < target_cts_risk:
+            w_d = Decimal(str(w))
+            alloc_margin = pool_margin * w_d
+            risk_budget_d = equity_d * Decimal(str(strat.cfg.risk_pct)) * (w_d * Decimal(x))
+            sizing = compute_order_contracts(
+                sym, equity, float(risk_budget_d), float(alloc_margin), c_price, sl_dist
+            )
+            contracts = sizing["contracts"]
+            logger.info(
+                f"[SIZING] {sym}: equity={equity:.2f}USDT weight={w:.4f} riskBudget={risk_budget_d:.4f}USDT "
+                f"allocMargin={alloc_margin:.2f}USDT rawRiskCts={sizing['raw_risk_contracts']:.6f} "
+                f"maxMarginCts={sizing['max_contracts_by_margin']} ctVal={spec['ct_val']} "
+                f"minSz={spec['min_sz']} lotSz={spec['lot_sz']} -> contracts={qty_str(contracts)} "
+                f"notional=${sizing['notional_usdt']:.2f} margin=${sizing['margin_usdt']:.2f}"
+            )
+            if sizing["skip_reason"]:
                 logger.warning(
-                    f"[{sym}] 逐仓保证金残值约束: 理论风险需要 {target_cts_risk} 张，但分配保证金上限 ({alloc_margin:.2f} USDT, 权重 {w*100:.1f}%) "
-                    f"仅支持 {max_cts_by_margin} 张 -> 启用临时方案，剩余多少开多少，实际开仓 {contracts} 张"
+                    f"[SIZING] {sym} SKIP: account free USDT={equity:.2f}, riskBudget={risk_budget_d:.4f}, "
+                    f"rawContracts={sizing['raw_risk_contracts']:.6f}, minSz={spec['min_sz']}, lotSz={spec['lot_sz']}; "
+                    f"insufficient for min order ({sizing['skip_reason']})."
+                )
+                continue
+
+            if sizing["max_contracts_by_margin"] < sizing["target_risk_contracts"]:
+                logger.warning(
+                    f"[{sym}] 保证金约束: 理论风险需 {qty_str(sizing['target_risk_contracts'])} 张，但分配保证金 ({alloc_margin:.2f} USDT, 权重 {w*100:.1f}%) "
+                    f"仅支持 {qty_str(sizing['max_contracts_by_margin'])} 张 -> 实际开仓 {qty_str(contracts)} 张"
                 )
 
-            # 检查并发持仓数量上限
             if not cls.can_open_position(sym):
                 logger.warning(f"[{sym}] 达到组合最大持仓数量限制 ({cls.MAX_CONCURRENT_PORTFOLIO_POSITIONS})，取消开仓.")
                 continue
 
-            # 批量构造订单并发送
-            strat._execute_entry_order(direction, contracts, c_price, cand["atr"], sl_dist, risk_budget)
+            strat._execute_entry_order(direction, contracts, c_price, cand["atr"], sl_dist, float(risk_budget_d))
 
 
 # ─── Evidential Uncertainty Filter ───────────────────────────────────────────
@@ -303,12 +404,12 @@ class ExitDecision(str, Enum):
 class ExitPlan:
     entry_px: float
     side: int
-    entry_qty: int
+    entry_qty: Decimal
     stop_loss: float
     tp1_price: float
     tp2_price: float
-    tp1_qty: int
-    tp2_qty: int
+    tp1_qty: Decimal
+    tp2_qty: Decimal
 
 
 @dataclass
@@ -319,10 +420,10 @@ class ActiveExit:
     tp2_order: Optional[Any] = None
     flatten_order: Optional[Any] = None
     flatten_reason: str = ""
-    flatten_qty: int = 0
-    tp1_filled_qty: int = 0
-    tp2_filled_qty: int = 0
-    flatten_filled_qty: int = 0
+    flatten_qty: Decimal = Decimal("0")
+    tp1_filled_qty: Decimal = Decimal("0")
+    tp2_filled_qty: Decimal = Decimal("0")
+    flatten_filled_qty: Decimal = Decimal("0")
     tp1_pnl: float = 0.0
     tp2_pnl: float = 0.0
     flatten_pnl: float = 0.0
@@ -331,23 +432,37 @@ class ActiveExit:
     fallback_armed: bool = False
 
 
-def split_exit_qty(qty: int) -> Tuple[int, int]:
-    qty = int(qty)
-    if qty <= 0:
-        return 0, 0
-    tp1_qty = max(1, int(qty * TP1_FRACTION))
-    if tp1_qty >= qty:
-        return qty, 0
-    return tp1_qty, qty - tp1_qty
+def split_exit_qty(qty: Any, lot_sz: Decimal = Decimal("0.01"),
+                   min_sz: Decimal = Decimal("0.01")) -> Tuple[Decimal, Decimal]:
+    qty_d = floor_to_lot(Decimal(str(qty)), lot_sz)
+    if qty_d <= 0:
+        return Decimal("0"), Decimal("0")
+    if qty_d <= min_sz:
+        return qty_d, Decimal("0")
+    tp1_qty = floor_to_lot(qty_d * Decimal(str(TP1_FRACTION)), lot_sz)
+    if tp1_qty < min_sz:
+        tp1_qty = min_sz
+    tp2_qty = qty_d - tp1_qty
+    if tp2_qty < min_sz:
+        if qty_d - min_sz >= min_sz:
+            tp1_qty = qty_d - min_sz
+            tp2_qty = min_sz
+        else:
+            tp1_qty = qty_d
+            tp2_qty = Decimal("0")
+    return tp1_qty, tp2_qty
 
 
-def make_exit_plan(entry_px: float, side: int, qty: int, stop_loss: float,
-                   tp1_price: float, tp2_price: float) -> ExitPlan:
-    tp1_qty, tp2_qty = split_exit_qty(qty)
+def make_exit_plan(entry_px: float, side: int, qty: Any, stop_loss: float,
+                   tp1_price: float, tp2_price: float,
+                   lot_sz: Decimal = Decimal("0.01"),
+                   min_sz: Decimal = Decimal("0.01")) -> ExitPlan:
+    qty_d = floor_to_lot(Decimal(str(qty)), lot_sz)
+    tp1_qty, tp2_qty = split_exit_qty(qty_d, lot_sz, min_sz)
     return ExitPlan(
         entry_px=float(entry_px),
         side=int(side),
-        entry_qty=int(qty),
+        entry_qty=qty_d,
         stop_loss=float(stop_loss),
         tp1_price=float(tp1_price),
         tp2_price=float(tp2_price),
@@ -795,11 +910,16 @@ class SMCLiveStrategy(Strategy):
         """Write the live parameters and exit-reason counts the dashboard reads."""
         raw_sym = self.cfg.instrument_id.split(".")[0]
         ex = self.exit
+        spec = get_instrument_spec(raw_sym)
         RUNTIME_STATE["symbols"][raw_sym] = {
             "instrument": self.cfg.instrument_id,
             "strategy_version": STRATEGY_VERSION,
+            "sizing_mode": SIZING_MODE,
             "exit_mode": EXIT_MODE,
-            "ct_val": self.cfg.ct_val,
+            "ct_val": float(spec["ct_val"]),
+            "min_sz": float(spec["min_sz"]),
+            "lot_sz": float(spec["lot_sz"]),
+            "tick_sz": float(spec["tick_sz"]),
             "price_precision": self.cfg.price_precision,
             "risk_pct": self.cfg.risk_pct,
             "min_score": self.cfg.min_score,
@@ -818,9 +938,10 @@ class SMCLiveStrategy(Strategy):
             "exit_stage": ex.stage.value if ex else "flat",
             "tp1_filled": bool(ex and ex.tp1_done),
             "fallback_armed": bool(ex and ex.fallback_armed),
-            "entry_qty": int(ex.plan.entry_qty) if ex else int(round(self.position_qty)),
-            "tp1_qty": int(ex.plan.tp1_qty) if ex else 0,
-            "tp2_qty": int(ex.plan.tp2_qty) if ex else 0,
+            "entry_qty": float(ex.plan.entry_qty) if ex else float(self.position_qty),
+            "tp1_qty": float(ex.plan.tp1_qty) if ex else 0.0,
+            "tp2_qty": float(ex.plan.tp2_qty) if ex else 0.0,
+            "position_qty_signed": float(self.position_qty) * int(self.pos_side),
             "tp1_order_id": str(ex.tp1_order.client_order_id) if ex and ex.tp1_order is not None else None,
             "tp2_order_id": str(ex.tp2_order.client_order_id) if ex and ex.tp2_order is not None else None,
             "flatten_order_id": str(ex.flatten_order.client_order_id) if ex and ex.flatten_order is not None else None,
@@ -867,6 +988,12 @@ class SMCLiveStrategy(Strategy):
         RUNTIME_STATE["halted"] = bool(HALT_PATH.exists())
         RUNTIME_STATE["account_id"] = OKX_ACCOUNT_ID
         RUNTIME_STATE["environment"] = OKX_ENVIRONMENT_NAME
+        RUNTIME_STATE["sizing_mode"] = SIZING_MODE
+        RUNTIME_STATE["instrument_specs"] = {
+            s: {"ct_val": float(v["ct_val"]), "min_sz": float(v["min_sz"]), "lot_sz": float(v["lot_sz"]), "tick_sz": float(v["tick_sz"])}
+            for s, v in INSTRUMENT_SPECS.items()
+        }
+        RUNTIME_STATE["instrument_specs_source"] = INSTRUMENT_SPECS_SOURCE
         RUNTIME_STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
         try:
             RUNTIME_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -901,9 +1028,10 @@ class SMCLiveStrategy(Strategy):
             f"Warmed Up: {self.feats.ready} | InPosition: {self.in_position}"
         )
 
-    def _net_qty(self) -> float:
+    def _net_qty(self) -> Decimal:
         net = self.portfolio.net_position(self._iid)
-        return abs(float(net.as_double() if hasattr(net, "as_double") else net))
+        val = float(net.as_double() if hasattr(net, "as_double") else net)
+        return Decimal(str(abs(val)))
 
     def _cancel_order_obj(self, order: Any, context: str = "") -> None:
         if order is None:
@@ -915,7 +1043,9 @@ class SMCLiveStrategy(Strategy):
         except Exception as exc:
             self.log.warning(f"[{raw_sym}] cancel note ({context}): {exc}")
 
-    def _make_plan(self, entry_px: float, side: int, qty: int, sl_dist: float) -> ExitPlan:
+    def _make_plan(self, entry_px: float, side: int, qty: Any, sl_dist: float) -> ExitPlan:
+        raw_sym = self.cfg.instrument_id.split(".")[0]
+        spec = get_instrument_spec(raw_sym)
         if side == 1:
             stop = entry_px - sl_dist
             tp1 = entry_px + self.cfg.tp1_r * sl_dist
@@ -927,7 +1057,8 @@ class SMCLiveStrategy(Strategy):
         self.stop_loss = stop
         self.tp1_price = tp1
         self.tp2_price = tp2
-        return make_exit_plan(entry_px, side, qty, stop, tp1, tp2)
+        return make_exit_plan(entry_px, side, qty, stop, tp1, tp2,
+                              lot_sz=spec["lot_sz"], min_sz=spec["min_sz"])
 
     def _hydrate_existing_position(self, iid, raw_sym: str) -> None:
         try:
@@ -945,6 +1076,9 @@ class SMCLiveStrategy(Strategy):
             self.pos_side = 1 if pos.is_long else -1
             self.entry_price = float(pos.avg_px_open)
             self.position_qty = abs(float(pos.quantity))
+            spec = get_instrument_spec(raw_sym)
+            lot_sz, min_sz = spec["lot_sz"], spec["min_sz"]
+            pos_qty_d = floor_to_lot(Decimal(str(self.position_qty)), lot_sz)
             saved = (_PREVIOUS_RUNTIME.get("symbols") or {}).get(raw_sym) or {}
             restored = False
             if (saved.get("strategy_version") == STRATEGY_VERSION
@@ -956,14 +1090,14 @@ class SMCLiveStrategy(Strategy):
                 self.stop_loss = float(saved["stop_loss"])
                 self.tp1_price = float(saved["tp1_price"])
                 self.tp2_price = float(saved["tp2_price"])
-                entry_qty = int(saved.get("entry_qty") or self.position_qty)
+                entry_qty = floor_to_lot(Decimal(str(saved.get("entry_qty") or self.position_qty)), lot_sz)
                 stage = ExitStage.POST_TP1 if saved.get("exit_stage") == "post_tp1" else ExitStage.PRE_TP1
                 if stage is ExitStage.POST_TP1:
-                    tp1_qty = int(saved.get("tp1_qty") or max(0, entry_qty - int(round(self.position_qty))))
-                    tp2_qty = int(round(self.position_qty))
+                    tp1_qty = floor_to_lot(Decimal(str(saved.get("tp1_qty") or max(0, entry_qty - pos_qty_d))), lot_sz)
+                    tp2_qty = pos_qty_d
                 else:
-                    tp1_qty, tp2_qty = split_exit_qty(int(round(self.position_qty)))
-                    entry_qty = int(round(self.position_qty))
+                    tp1_qty, tp2_qty = split_exit_qty(pos_qty_d, lot_sz, min_sz)
+                    entry_qty = pos_qty_d
                 plan = ExitPlan(
                     entry_px=self.entry_price, side=self.pos_side, entry_qty=entry_qty,
                     stop_loss=self.stop_loss, tp1_price=self.tp1_price, tp2_price=self.tp2_price,
@@ -979,14 +1113,15 @@ class SMCLiveStrategy(Strategy):
                 f = self.feats.compute()
                 atr = f.get("atr", self.entry_price * 0.01)
                 sl_dist = max(atr * 1.5, self.entry_price * 0.005)
-                plan = self._make_plan(self.entry_price, self.pos_side, int(round(self.position_qty)), sl_dist)
+                plan = self._make_plan(self.entry_price, self.pos_side, pos_qty_d, sl_dist)
                 self.exit = ActiveExit(plan=plan, stage=ExitStage.PRE_TP1)
             PortfolioCoordinator.register_position(raw_sym)
             self._arm_target_orders()
             self.log.warning(
                 f"[{raw_sym}] RE-HYDRATED EXISTING POSITION: Side={'LONG' if self.pos_side==1 else 'SHORT'} "
-                f"Qty={self.position_qty} @ {self.entry_price:.2f} | "
-                f"SL={self.stop_loss:.2f} | TP1={self.tp1_price:.2f} | TP2={self.tp2_price:.2f} | "
+                f"Qty={qty_str(pos_qty_d)} @ {self.entry_price:.2f} | "
+                f"SL={self.stop_loss:.2f} | TP1={self.tp1_price:.2f} (qty={qty_str(self.exit.plan.tp1_qty)}) | "
+                f"TP2={self.tp2_price:.2f} (qty={qty_str(self.exit.plan.tp2_qty)}) | "
                 f"stage={self.exit.stage.value} restored={restored}"
             )
             self._publish_runtime()
@@ -1031,7 +1166,7 @@ class SMCLiveStrategy(Strategy):
                 atr = f.get("atr", f["close"] * 0.01)
                 self.entry_price = f["close"]
                 sl_dist = max(atr * 1.5, self.entry_price * 0.005)
-                plan = self._make_plan(self.entry_price, self.pos_side, int(round(self.position_qty)), sl_dist)
+                plan = self._make_plan(self.entry_price, self.pos_side, Decimal(str(abs(actual_net))), sl_dist)
                 self.exit = ActiveExit(plan=plan, stage=ExitStage.PRE_TP1)
                 self._open_round_pnl = 0.0
                 PortfolioCoordinator.register_position(raw_sym)
@@ -1183,16 +1318,23 @@ class SMCLiveStrategy(Strategy):
         }
         PortfolioCoordinator.register_candidate(self, candidate)
 
-    def _execute_entry_order(self, direction: int, contracts: int, c: float, atr: float, sl_dist: float, risk_budget: float) -> None:
+    def _execute_entry_order(self, direction: int, contracts: Decimal, c: float, atr: float, sl_dist: float, risk_budget: float) -> None:
         """执行经并发保证金切分计算后的最终开仓委托"""
         raw_sym = self.cfg.instrument_id.split(".")[0]
         side = OrderSide.BUY if direction == 1 else OrderSide.SELL
+        spec = get_instrument_spec(raw_sym)
+        contracts = floor_to_lot(Decimal(str(contracts)), spec["lot_sz"])
+        if contracts <= 0 or contracts < spec["min_sz"]:
+            self.log.warning(
+                f"[{raw_sym}] Skip entry order: contracts={qty_str(contracts)} below minSz={spec['min_sz']} lotSz={spec['lot_sz']}"
+            )
+            return
 
         if self.cfg.use_market_order:
             order = self.order_factory.market(
                 instrument_id=InstrumentId.from_str(self.cfg.instrument_id),
                 order_side=side,
-                quantity=Quantity.from_int(contracts),
+                quantity=qty_to_quantity(contracts),
             )
         else:
             offset = getattr(self.cfg, "limit_offset_mult", 0.2) * atr
@@ -1201,7 +1343,7 @@ class SMCLiveStrategy(Strategy):
             order = self.order_factory.limit(
                 instrument_id=InstrumentId.from_str(self.cfg.instrument_id),
                 order_side=side,
-                quantity=Quantity.from_int(contracts),
+                quantity=qty_to_quantity(contracts),
                 price=Price.from_str(px_str),
                 time_in_force=TimeInForce.GTC,
             )
@@ -1214,7 +1356,8 @@ class SMCLiveStrategy(Strategy):
 
         self.submit_order(order)
         self.log.info(
-            f"[{raw_sym}] 并发协调开仓委托已提交 (ID={order.client_order_id}): {side.name} {contracts} 张 | "
+            f"[{raw_sym}] 并发协调开仓委托已提交 (ID={order.client_order_id}): {side.name} {qty_str(contracts)} 张 "
+            f"(ctVal={spec['ct_val']}, lotSz={spec['lot_sz']}, minSz={spec['min_sz']}) | "
             f"切分风险预算=${risk_budget:.2f} | 等待撮合成交..."
         )
 
@@ -1239,8 +1382,8 @@ class SMCLiveStrategy(Strategy):
             if ex.flatten_order is not None and cid == ex.flatten_order.client_order_id:
                 ex.flatten_order = None
                 ex.flatten_reason = ""
-                ex.flatten_qty = 0
-                ex.flatten_filled_qty = 0
+                ex.flatten_qty = Decimal("0")
+                ex.flatten_filled_qty = Decimal("0")
                 ex.flatten_pnl = 0.0
         self._publish_runtime()
 
@@ -1283,15 +1426,15 @@ class SMCLiveStrategy(Strategy):
                 self.entry_price = fill_px
                 self.position_qty = abs(actual_net)
                 sl_dist = self.pending_entry_risk_dist
-                plan = self._make_plan(fill_px, self.pos_side, int(round(self.position_qty)), sl_dist)
+                plan = self._make_plan(fill_px, self.pos_side, Decimal(str(abs(actual_net))), sl_dist)
                 self.exit = ActiveExit(plan=plan, stage=ExitStage.PRE_TP1)
                 self._open_round_pnl = 0.0
                 self._skip_signal_once = False
                 PortfolioCoordinator.register_position(raw_sym)
                 self.log.info(
-                    f"[{raw_sym}] >>> ENTRY CONFIRMED ON_ORDER_FILLED: Filled {fill_qty} cts @ {fill_px:.2f} | "
+                    f"[{raw_sym}] >>> ENTRY CONFIRMED ON_ORDER_FILLED: Filled {qty_str(Decimal(str(fill_qty)))} cts @ {fill_px:.2f} | "
                     f"Real NetPos={actual_net} | SL={plan.stop_loss:.2f} | "
-                    f"TP1={plan.tp1_price:.2f} (qty={plan.tp1_qty}) | TP2={plan.tp2_price:.2f} (qty={plan.tp2_qty}) <<<"
+                    f"TP1={plan.tp1_price:.2f} (qty={qty_str(plan.tp1_qty)}) | TP2={plan.tp2_price:.2f} (qty={qty_str(plan.tp2_qty)}) <<<"
                 )
                 self._arm_target_orders()
             else:
@@ -1323,24 +1466,29 @@ class SMCLiveStrategy(Strategy):
         if reason in EXIT_COUNTS:
             EXIT_COUNTS[reason] += 1
 
-    def _submit_limit_exit(self, price: float, qty: int, label: str) -> Optional[Any]:
-        if qty <= 0:
-            return None
+    def _submit_limit_exit(self, price: float, qty: Decimal, label: str) -> Optional[Any]:
         raw_sym = self.cfg.instrument_id.split(".")[0]
+        spec = get_instrument_spec(raw_sym)
+        qty = floor_to_lot(Decimal(str(qty)), spec["lot_sz"])
+        if qty <= 0 or qty < spec["min_sz"]:
+            self.log.warning(
+                f"[{raw_sym}] Skip {label} limit exit: qty={qty_str(qty)} below minSz={spec['min_sz']}"
+            )
+            return None
         side = OrderSide.SELL if self.pos_side == 1 else OrderSide.BUY
         px = round(float(price), self.cfg.price_precision)
         try:
             order = self.order_factory.limit(
                 instrument_id=self._iid,
                 order_side=side,
-                quantity=Quantity.from_int(int(qty)),
+                quantity=qty_to_quantity(qty),
                 price=Price.from_str(f"{px:.{self.cfg.price_precision}f}"),
                 time_in_force=TimeInForce.GTC,
                 reduce_only=True,
             )
             self.submit_order(order)
             self.log.info(
-                f"[{raw_sym}] Submitted {label} LIMIT EXIT: {side.name} {int(qty)} cts @ {px:.{self.cfg.price_precision}f}"
+                f"[{raw_sym}] Submitted {label} LIMIT EXIT: {side.name} {qty_str(qty)} cts @ {px:.{self.cfg.price_precision}f}"
             )
             return order
         except Exception as exc:
@@ -1351,26 +1499,28 @@ class SMCLiveStrategy(Strategy):
         ex = self.exit
         if ex is None or ex.flatten_order is not None or self.halted or not self.in_position:
             return
+        raw_sym = self.cfg.instrument_id.split(".")[0]
+        spec = get_instrument_spec(raw_sym)
         net = self._net_qty()
         if net <= 0:
             return
         if ex.stage is ExitStage.PRE_TP1:
             if not ex.tp1_done and ex.tp1_order is None:
-                qty = max(0, ex.plan.tp1_qty - ex.tp1_filled_qty)
-                if qty > 0:
+                qty = floor_to_lot(max(Decimal("0"), ex.plan.tp1_qty - ex.tp1_filled_qty), spec["lot_sz"])
+                if qty > 0 and qty >= spec["min_sz"]:
                     order = self._submit_limit_exit(ex.plan.tp1_price, qty, "TP1-30%")
                     if order is not None:
                         ex.tp1_order = order
             if not ex.tp2_done and ex.tp2_order is None:
-                qty = max(0, ex.plan.tp2_qty - ex.tp2_filled_qty)
-                if qty > 0:
+                qty = floor_to_lot(max(Decimal("0"), ex.plan.tp2_qty - ex.tp2_filled_qty), spec["lot_sz"])
+                if qty > 0 and qty >= spec["min_sz"]:
                     order = self._submit_limit_exit(ex.plan.tp2_price, qty, "TP2-70%")
                     if order is not None:
                         ex.tp2_order = order
         elif ex.stage is ExitStage.POST_TP1:
             if not ex.tp2_done and ex.tp2_order is None:
-                qty = int(round(net))
-                if qty > 0:
+                qty = floor_to_lot(min(net, max(Decimal("0"), ex.plan.tp2_qty - ex.tp2_filled_qty)), spec["lot_sz"])
+                if qty > 0 and qty >= spec["min_sz"]:
                     order = self._submit_limit_exit(ex.plan.tp2_price, qty, "TP2-70%")
                     if order is not None:
                         ex.tp2_order = order
@@ -1403,27 +1553,32 @@ class SMCLiveStrategy(Strategy):
             return
         self._cancel_target_orders()
         net = self._net_qty()
-        self.position_qty = net
+        self.position_qty = float(net)
         if net <= 0:
             self._finalize_round(reason)
             return
-        qty = int(round(net))
+        raw_sym = self.cfg.instrument_id.split(".")[0]
+        spec = get_instrument_spec(raw_sym)
+        qty = floor_to_lot(net, spec["lot_sz"])
+        if qty <= 0 or qty < spec["min_sz"]:
+            self.log.error(f"[{raw_sym}] Flatten skipped: net={qty_str(net)} below minSz={spec['min_sz']}")
+            return
         side = OrderSide.SELL if self.pos_side == 1 else OrderSide.BUY
         try:
             order = self.order_factory.market(
                 instrument_id=self._iid,
                 order_side=side,
-                quantity=Quantity.from_int(qty),
+                quantity=qty_to_quantity(qty),
                 reduce_only=True,
             )
             ex.flatten_order = order
             ex.flatten_reason = reason
             ex.flatten_qty = qty
-            ex.flatten_filled_qty = 0
+            ex.flatten_filled_qty = Decimal("0")
             ex.flatten_pnl = 0.0
             self.submit_order(order)
             self.log.warning(
-                f"[{raw_sym}] Submitting FLATTEN ({reason}): {side.name} {qty} cts (NetPos={net:.2f}) @ MARKET"
+                f"[{raw_sym}] Submitting FLATTEN ({reason}): {side.name} {qty_str(qty)} cts (NetPos={qty_str(net)}) @ MARKET"
             )
         except Exception as exc:
             self.log.error(f"[{raw_sym}] Failed to submit flatten ({reason}): {exc}")
@@ -1437,17 +1592,22 @@ class SMCLiveStrategy(Strategy):
         net_val = float(net.as_double() if hasattr(net, "as_double") else net)
         if abs(net_val) <= 0:
             return
+        spec = get_instrument_spec(raw_sym)
+        qty = floor_to_lot(Decimal(str(abs(net_val))), spec["lot_sz"])
+        if qty <= 0 or qty < spec["min_sz"]:
+            self.log.error(f"[{raw_sym}] HALT flatten skipped: net={qty_str(Decimal(str(abs(net_val))))} below minSz={spec['min_sz']}")
+            return
         side = OrderSide.SELL if net_val > 0 else OrderSide.BUY
         try:
             order = self.order_factory.market(
                 instrument_id=self._iid,
                 order_side=side,
-                quantity=Quantity.from_int(int(round(abs(net_val)))),
+                quantity=qty_to_quantity(qty),
                 reduce_only=True,
             )
             self.submit_order(order)
             self.log.warning(
-                f"[{raw_sym}] HALT flatten MARKET {side.name} {int(round(abs(net_val)))} cts ({reason})"
+                f"[{raw_sym}] HALT flatten MARKET {side.name} {qty_str(qty)} cts ({reason})"
             )
         except Exception as exc:
             self.log.error(f"[{raw_sym}] HALT flatten failed: {exc}")
@@ -1458,18 +1618,18 @@ class SMCLiveStrategy(Strategy):
         if ex is None:
             return
         fill_px = float(event.last_px)
-        qty = int(round(float(event.last_qty)))
+        qty = Decimal(str(event.last_qty))
         if qty <= 0:
             return
         pnl = (
-            (fill_px - self.entry_price) * qty * self.cfg.ct_val
+            (fill_px - self.entry_price) * float(qty) * self.cfg.ct_val
             if ex.plan.side == 1
-            else (self.entry_price - fill_px) * qty * self.cfg.ct_val
+            else (self.entry_price - fill_px) * float(qty) * self.cfg.ct_val
         )
         self.realized_pnl += pnl
         self._open_round_pnl += pnl
         remaining = self._net_qty()
-        self.position_qty = remaining
+        self.position_qty = float(remaining)
         if leg == "TP1":
             ex.tp1_filled_qty += qty
             ex.tp1_pnl += pnl
@@ -1480,8 +1640,8 @@ class SMCLiveStrategy(Strategy):
                 ex.fallback_armed = False
                 self._count_exit_leg("TAKE_PROFIT_TP1", ex.tp1_pnl)
                 self.log.info(
-                    f"[{raw_sym}] >>> TP1 TARGET FILLED: {ex.tp1_filled_qty} cts, legPnL={ex.tp1_pnl:.2f} | "
-                    f"remaining={remaining:.2f} | TP2 limit @ {ex.plan.tp2_price:.2f} | fallback armed=False <<<"
+                    f"[{raw_sym}] >>> TP1 TARGET FILLED: {qty_str(ex.tp1_filled_qty)} cts, legPnL={ex.tp1_pnl:.2f} | "
+                    f"remaining={qty_str(remaining)} | TP2 limit @ {ex.plan.tp2_price:.2f} | fallback armed=False <<<"
                 )
         elif leg == "TP2":
             ex.tp2_filled_qty += qty
@@ -1491,8 +1651,8 @@ class SMCLiveStrategy(Strategy):
                 ex.tp2_order = None
                 self._count_exit_leg("TAKE_PROFIT_TP2", ex.tp2_pnl)
                 self.log.info(
-                    f"[{raw_sym}] >>> TP2 TARGET FILLED: {ex.tp2_filled_qty} cts, legPnL={ex.tp2_pnl:.2f} | "
-                    f"remaining={remaining:.2f} <<<"
+                    f"[{raw_sym}] >>> TP2 TARGET FILLED: {qty_str(ex.tp2_filled_qty)} cts, legPnL={ex.tp2_pnl:.2f} | "
+                    f"remaining={qty_str(remaining)} <<<"
                 )
         if remaining <= 0:
             self._finalize_round(f"TARGET_{leg}")
@@ -1506,23 +1666,23 @@ class SMCLiveStrategy(Strategy):
         if ex is None:
             return
         fill_px = float(event.last_px)
-        qty = int(round(float(event.last_qty)))
+        qty = Decimal(str(event.last_qty))
         if qty <= 0:
             return
         pnl = (
-            (fill_px - self.entry_price) * qty * self.cfg.ct_val
+            (fill_px - self.entry_price) * float(qty) * self.cfg.ct_val
             if ex.plan.side == 1
-            else (self.entry_price - fill_px) * qty * self.cfg.ct_val
+            else (self.entry_price - fill_px) * float(qty) * self.cfg.ct_val
         )
         self.realized_pnl += pnl
         self._open_round_pnl += pnl
         ex.flatten_filled_qty += qty
         ex.flatten_pnl += pnl
         remaining = self._net_qty()
-        self.position_qty = remaining
+        self.position_qty = float(remaining)
         self.log.info(
-            f"[{raw_sym}] FLATTEN FILL ({ex.flatten_reason}): {qty} cts @ {fill_px:.2f} | "
-            f"filled={ex.flatten_filled_qty}/{ex.flatten_qty} | remaining={remaining:.2f}"
+            f"[{raw_sym}] FLATTEN FILL ({ex.flatten_reason}): {qty_str(qty)} cts @ {fill_px:.2f} | "
+            f"filled={qty_str(ex.flatten_filled_qty)}/{qty_str(ex.flatten_qty)} | remaining={qty_str(remaining)}"
         )
         if ex.flatten_filled_qty >= ex.flatten_qty or remaining <= 0:
             reason = ex.flatten_reason or "STOP_LOSS"
@@ -1623,6 +1783,7 @@ class SMCLiveStrategy(Strategy):
 
 # ─── Live Node Entry Point ─────────────────────────────────────────────────────
 def main() -> None:
+    load_instrument_specs()
     okx_env = OKXEnvironment.LIVE if OKX_ENVIRONMENT_NAME == "LIVE" else OKXEnvironment.DEMO
     logger.info("=" * 75)
     logger.info("NAUTILUS TRADER - 4-ASSET PRODUCTION TRADING MATRIX")
@@ -1671,7 +1832,7 @@ def main() -> None:
             use_hyphens_in_client_order_ids=False,  # Enforces pure alphanumeric clOrdId for OKX
         )
         strat_cfg.instrument_id = f"{symbol}.{OKX}"
-        strat_cfg.ct_val = ct_val
+        strat_cfg.ct_val = float(get_instrument_spec(symbol)["ct_val"])
         strat_cfg.price_precision = prec
         strat_cfg.risk_pct = 0.01           # 日志实测: 单笔 1.0% 自由保证金风险
         strat_cfg.min_score = score         # 日志实测: BTC/ETH/BNB 60.0, SOL 58.0

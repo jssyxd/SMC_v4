@@ -85,8 +85,33 @@ Deployed risk-control code SHA-256 is recorded in `docs/session_logs/2026-12-14_
 Deployed 2026-12-15 03:11 UTC. Both instances run the same v5 strategy code and risk controls (30-round rolling SL/loss >=50% halt, PnL decay warning), with separate containers, logs, state files and account ids.
 
 - Demo instance (existing): `/opt/nautilus`, container `nautilus-okx-demo`, account `OKX-DEMO-001`, environment `DEMO`, logs `/opt/nautilus/logs`.
-- Live dayuan instance: `/opt/nautilus-live-dayuan`, container `nautilus-okx-live-dayuan`, account `OKX-DAYUAN-001`, environment `LIVE`, logs `/opt/nautilus-live-dayuan/logs`, strategy SHA-256 `f0f3f99b0949e6824740c83b8f61206ebf2a7037a40ba8664f23b41d8a523610`.
-- Strategy parameters are identical to v5 (`u_max=0.30`, `c_max=0.30`, `min_score=60/58`, `risk_pct=1%`, TP1 1.5R 30%, TP2 2.0R 70%, fallback TP1, pending entry 3 bars, 3-loss 48-bar cooldown, max 4 concurrent). Account funds differ; sizing uses each account's own free USDT equity.
+- Live dayuan instance: `/opt/nautilus-live-dayuan`, container `nautilus-okx-live-dayuan`, account `OKX-DAYUAN-001`, environment `LIVE`, logs `/opt/nautilus-live-dayuan/logs`, strategy SHA-256 `3dbffffeab02e19585460e61cdd848144afbc7b985496618c1de771e55d3c463`.
+- Strategy parameters are identical to v5 (`u_max=0.30`, `c_max=0.30`, `min_score=60/58`, `risk_pct=1%`, TP1 1.5R 30%, TP2 2.0R 70%, fallback TP1, pending entry 3 bars, 3-loss 48-bar cooldown, max 4 concurrent). Account funds differ; sizing uses each account's own free USDT equity and OKX contract lot sizes.
+
+### OKX contract specs and USDT-to-contract sizing (verified 2026-12-15)
+
+Verified from OKX `/api/v5/public/instruments?instType=SWAP`; machine-readable declaration: `v5/configs/okx_instrument_specs.json` (also deployed to `/opt/nautilus/okx_instrument_specs.json` and `/opt/nautilus-live-dayuan/okx_instrument_specs.json`).
+
+| Symbol | ctVal | ctValCcy | minSz | lotSz | tickSz | Min order |
+|---|---:|---|---:|---:|---:|---|
+| BTC-USDT-SWAP | 0.01 | BTC | 0.01 contract | 0.01 | 0.1 | 0.0001 BTC (~4.54 USDT) |
+| ETH-USDT-SWAP | 0.1 | ETH | 0.01 contract | 0.01 | 0.01 | 0.001 ETH (~1.38 USDT) |
+| SOL-USDT-SWAP | 1 | SOL | 0.01 contract | 0.01 | 0.01 | 0.01 SOL (~0.55 USDT) |
+| BNB-USDT-SWAP | 0.01 | BNB | **1 contract** | **1** | 0.01 | 0.01 BNB (~4.35 USDT) |
+
+Correction to prior assumption: OKX minimum order size is **not** 1 contract for all symbols. BTC/ETH/SOL minimum is 0.01 contract; BNB minimum is 1 contract. Old code `max(1, floor(cts))` forced integer contracts and overstated min size for BTC/ETH/SOL.
+
+Current sizing (`SIZING_MODE=usdt_equity_to_contracts_lot_aware_v1`):
+
+- `risk_budget_usdt = free_USDT * risk_pct * weight * candidate_count`
+- `raw_risk_contracts = risk_budget_usdt / (sl_dist * ctVal)`
+- `alloc_margin_usdt = free_USDT * 0.90 * weight`
+- `max_margin_contracts = floor_to_lot(alloc_margin_usdt * 3 / (price * ctVal), lotSz)`
+- `contracts = floor_to_lot(min(raw_risk_contracts, max_margin_contracts, 500), lotSz)`
+- if `contracts < minSz`: skip entry and log warning; never force 1 contract.
+- Orders use fractional `Quantity.from_str()`; TP1 30% / TP2 remainder are lot-aligned via `split_exit_qty`; flatten also lot-aligned.
+- At startup specs are refreshed from OKX public API; runtime_state exposes `sizing_mode`, `instrument_specs`, `instrument_specs_source`, and per-symbol `min_sz/lot_sz/tick_sz`.
+- Live dayuan ~389 USDT test sizing: BTC 1.04 contracts, ETH 3.32, SOL 8.57, BNB 128.00 (1% risk budget ~3.89 USDT). Both demo and live instances restarted with this code; demo open BTC position 10 contracts rehydrated with TP1 3 / TP2 7; live remains flat.
 - Live deployment files: `v5/deploy/docker-compose.dayuan-live.yml`, `v5/deploy/okx-rejected-shadow-dayuan.service`, `v5/deploy/okx-snapshot-dayuan.service`; secrets are stored only in VPS `/opt/nautilus-live-dayuan/{.env,snapshot.env}` (chmod 600, not in git).
 - Live auxiliary services: `okx-rejected-shadow-dayuan.service` active (shadow rejected signals in `/opt/nautilus-live-dayuan/logs/rejected_signals_shadow.jsonl`), `okx-snapshot-dayuan.service` active on `127.0.0.1:8788` (read-only API, live key, `OKX_SIMULATED=0`).
 - Strategy code reads `OKX_ENVIRONMENT` (`DEMO` default / `LIVE`) and `OKX_ACCOUNT_ID` (`OKX-DEMO-001` default) from env; snapshot server reads `NAUTILUS_BASE_DIR`, `SNAPSHOT_PORT`, `SNAPSHOT_TOKEN`, `OKX_SIMULATED`; shadow logger accepts `--container` and `--log-dir`.
