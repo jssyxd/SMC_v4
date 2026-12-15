@@ -80,6 +80,17 @@ Deployed risk-control code SHA-256 is recorded in `docs/session_logs/2026-12-14_
 - Smoke: container `nautilus-okx-demo` up; all 4 strategies active with v5 version; quote feed active for all 4 symbols; exit counters all zero; 0 positions / 0 pending orders; equity history has one fresh baseline point.
 - Dashboard: `https://smc-v4-dashboard.vercel.app` reports SMC v5 and post-cutover runtime/status with zero counters and no old fills.
 
+## Dual-account parallel deployment (demo + live dayuan)
+
+Deployed 2026-12-15 03:11 UTC. Both instances run the same v5 strategy code and risk controls (30-round rolling SL/loss >=50% halt, PnL decay warning), with separate containers, logs, state files and account ids.
+
+- Demo instance (existing): `/opt/nautilus`, container `nautilus-okx-demo`, account `OKX-DEMO-001`, environment `DEMO`, logs `/opt/nautilus/logs`.
+- Live dayuan instance: `/opt/nautilus-live-dayuan`, container `nautilus-okx-live-dayuan`, account `OKX-DAYUAN-001`, environment `LIVE`, logs `/opt/nautilus-live-dayuan/logs`, strategy SHA-256 `f0f3f99b0949e6824740c83b8f61206ebf2a7037a40ba8664f23b41d8a523610`.
+- Strategy parameters are identical to v5 (`u_max=0.30`, `c_max=0.30`, `min_score=60/58`, `risk_pct=1%`, TP1 1.5R 30%, TP2 2.0R 70%, fallback TP1, pending entry 3 bars, 3-loss 48-bar cooldown, max 4 concurrent). Account funds differ; sizing uses each account's own free USDT equity.
+- Live deployment files: `v5/deploy/docker-compose.dayuan-live.yml`, `v5/deploy/okx-rejected-shadow-dayuan.service`, `v5/deploy/okx-snapshot-dayuan.service`; secrets are stored only in VPS `/opt/nautilus-live-dayuan/{.env,snapshot.env}` (chmod 600, not in git).
+- Live auxiliary services: `okx-rejected-shadow-dayuan.service` active (shadow rejected signals in `/opt/nautilus-live-dayuan/logs/rejected_signals_shadow.jsonl`), `okx-snapshot-dayuan.service` active on `127.0.0.1:8788` (read-only API, live key, `OKX_SIMULATED=0`).
+- Strategy code reads `OKX_ENVIRONMENT` (`DEMO` default / `LIVE`) and `OKX_ACCOUNT_ID` (`OKX-DEMO-001` default) from env; snapshot server reads `NAUTILUS_BASE_DIR`, `SNAPSHOT_PORT`, `SNAPSHOT_TOKEN`, `OKX_SIMULATED`; shadow logger accepts `--container` and `--log-dir`.
+
 ## Backtest reference (13-day sample, not an OOS guarantee)
 
 From the same fixed backtest engine (cancel_order bug fixed), target-price TP1 30% / TP2 70% / fallback TP1: final balance 109,767.76 USDT, net +15,419.31 USDT, 168 legs, 65.48% leg win rate, max DD -6,011.47 USDT vs log-parameter baseline +415.24 USDT. Single-window result; paper/demo forward validation is required before treating it as edge.

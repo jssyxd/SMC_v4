@@ -41,6 +41,14 @@ CONTAINER = "nautilus-okx-demo"
 LOG_DIR = Path("/opt/nautilus/logs")
 SHADOW_PATH = LOG_DIR / "rejected_signals_shadow.jsonl"
 SUMMARY_PATH = LOG_DIR / "rejected_signals_shadow_summary.json"
+
+
+def configure(container_name: str, log_dir: str) -> None:
+    global CONTAINER, LOG_DIR, SHADOW_PATH, SUMMARY_PATH
+    CONTAINER = container_name
+    LOG_DIR = Path(log_dir)
+    SHADOW_PATH = LOG_DIR / "rejected_signals_shadow.jsonl"
+    SUMMARY_PATH = LOG_DIR / "rejected_signals_shadow_summary.json"
 BAR_MS = 15 * 60 * 1000
 MAX_HOLD_BARS = 96
 ENTRY_WAIT_BARS = 3
@@ -380,12 +388,13 @@ def evaluate_shadow(record: Dict[str, Any], bars: List[Dict[str, Any]], now_ms: 
     return out
 
 
-def load_records(path: Path = SHADOW_PATH) -> Dict[str, Dict[str, Any]]:
+def load_records(path: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
+    p = path or SHADOW_PATH
     out: Dict[str, Dict[str, Any]] = {}
-    if not path.exists():
+    if not p.exists():
         return out
     try:
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in p.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
             rec = json.loads(line)
@@ -396,7 +405,7 @@ def load_records(path: Path = SHADOW_PATH) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-def save_records(records: Dict[str, Dict[str, Any]], summary_path: Path = SUMMARY_PATH) -> None:
+def save_records(records: Dict[str, Dict[str, Any]], summary_path: Optional[Path] = None) -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     ordered = sorted(records.values(), key=lambda r: (int(r.get("signal_bar_open_ms", 0)), r.get("symbol", "")))
     tmp = SHADOW_PATH.with_suffix(".jsonl.tmp")
@@ -405,7 +414,7 @@ def save_records(records: Dict[str, Dict[str, Any]], summary_path: Path = SUMMAR
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     tmp.replace(SHADOW_PATH)
     summary = summarize(ordered)
-    SUMMARY_PATH.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+    (summary_path or SUMMARY_PATH).write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def summarize(records: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -504,10 +513,13 @@ def main() -> int:
     ap.add_argument("--loop", action="store_true")
     ap.add_argument("--interval", type=int, default=60)
     ap.add_argument("--log-since", default="6h")
+    ap.add_argument("--container", default="nautilus-okx-demo")
+    ap.add_argument("--log-dir", default="/opt/nautilus/logs")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
+    configure(a.container, a.log_dir)
     if a.loop:
         while True:
             try:

@@ -29,10 +29,12 @@ TOKEN = os.environ.get("SNAPSHOT_TOKEN", "")
 PORT = int(os.environ.get("SNAPSHOT_PORT", "8787"))
 OKX = "https://www.okx.com"
 CACHE_TTL = 2.0
-HISTORY_PATH = Path("/opt/nautilus/equity_history.jsonl")
-DASHBOARD_DIR = Path("/opt/dashboard")
-RUNTIME_PATH = Path("/opt/nautilus/logs/runtime_state.json")
-VERSION_PATH = Path("/opt/nautilus/logs/version.json")
+NAUTILUS_BASE_DIR = Path(os.environ.get("NAUTILUS_BASE_DIR", "/opt/nautilus"))
+HISTORY_PATH = NAUTILUS_BASE_DIR / "equity_history.jsonl"
+DASHBOARD_DIR = Path(os.environ.get("SNAPSHOT_DASHBOARD_DIR", "/opt/dashboard"))
+RUNTIME_PATH = NAUTILUS_BASE_DIR / "logs/runtime_state.json"
+VERSION_PATH = NAUTILUS_BASE_DIR / "logs/version.json"
+OKX_SIMULATED = os.environ.get("OKX_SIMULATED", "1").strip() not in ("0", "false", "False")
 SAMPLE_SECONDS = 60
 
 _CACHE = {"ts": 0.0, "body": None}
@@ -288,10 +290,11 @@ def _get(path: str):
         "OK-ACCESS-TIMESTAMP": ts,
         "OK-ACCESS-PASSPHRASE": passphrase,
         "Content-Type": "application/json",
-        "x-simulated-trading": "1",
         "User-Agent": "Mozilla/5.0",
         "Accept": "application/json",
     }
+    if OKX_SIMULATED:
+        headers["x-simulated-trading"] = "1"
     req = urllib.request.Request(OKX + path, headers=headers)
     with urllib.request.urlopen(req, timeout=12) as resp:
         return json.loads(resp.read().decode())

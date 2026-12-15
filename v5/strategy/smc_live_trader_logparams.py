@@ -80,6 +80,8 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("PROD-MATRIX")
+OKX_ENVIRONMENT_NAME = os.environ.get("OKX_ENVIRONMENT", "DEMO").strip().upper()
+OKX_ACCOUNT_ID = os.environ.get("OKX_ACCOUNT_ID", "OKX-DEMO-001").strip()
 
 
 # ─── Global Portfolio Exposure Coordinator ────────────────────────────────────
@@ -161,7 +163,7 @@ class PortfolioCoordinator:
         x = len(candidates)
         # 获取可用账户资金
         sample_strat = candidates[0]["strategy"]
-        account = sample_strat.portfolio.account(account_id=AccountId.from_str("OKX-DEMO-001"))
+        account = sample_strat.portfolio.account(account_id=AccountId.from_str(OKX_ACCOUNT_ID))
         if account is None:
             account = sample_strat.portfolio.account(venue=Venue("OKX"))
 
@@ -863,6 +865,8 @@ class SMCLiveStrategy(Strategy):
         RUNTIME_STATE["exit_total"] = sum(counts.values())
         RUNTIME_STATE["rolling"] = _rolling_stats()
         RUNTIME_STATE["halted"] = bool(HALT_PATH.exists())
+        RUNTIME_STATE["account_id"] = OKX_ACCOUNT_ID
+        RUNTIME_STATE["environment"] = OKX_ENVIRONMENT_NAME
         RUNTIME_STATE["updated_at"] = datetime.now(timezone.utc).isoformat()
         try:
             RUNTIME_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -1619,10 +1623,11 @@ class SMCLiveStrategy(Strategy):
 
 # ─── Live Node Entry Point ─────────────────────────────────────────────────────
 def main() -> None:
+    okx_env = OKXEnvironment.LIVE if OKX_ENVIRONMENT_NAME == "LIVE" else OKXEnvironment.DEMO
     logger.info("=" * 75)
     logger.info("NAUTILUS TRADER - 4-ASSET PRODUCTION TRADING MATRIX")
     logger.info("Universe: BTC-USDT-SWAP, ETH-USDT-SWAP, SOL-USDT-SWAP, BNB-USDT-SWAP")
-    logger.info("Mode: OKX DEMO | Account: OKX-DEMO-001 | Timeframe: 15-Minute Bars")
+    logger.info(f"Mode: OKX {OKX_ENVIRONMENT_NAME} | Account: {OKX_ACCOUNT_ID} | Timeframe: 15-Minute Bars")
     logger.info(f"Strategy: SMC v5 | version={STRATEGY_VERSION} | exit_mode={EXIT_MODE}")
     logger.info("=" * 75)
 
@@ -1635,16 +1640,16 @@ def main() -> None:
             OKXDataClientFactory(),
             OKXDataClientConfig(
                 instrument_types=[OKXInstrumentType.SWAP],
-                environment=OKXEnvironment.DEMO,
+                environment=okx_env,
             ),
         )
         .add_exec_client(
             None,
             OKXExecutionClientFactory(),
             OKXExecutionClientConfig(
-                account_id=AccountId.from_str("OKX-DEMO-001"),
+                account_id=AccountId.from_str(OKX_ACCOUNT_ID),
                 instrument_types=[OKXInstrumentType.SWAP],
-                environment=OKXEnvironment.DEMO,
+                environment=okx_env,
                 margin_mode=OKXMarginMode.CROSS,
             ),
         )

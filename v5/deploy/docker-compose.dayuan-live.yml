@@ -1,0 +1,13 @@
+services:
+  nautilus:
+    build: .
+    image: smc-v4-okx:latest
+    container_name: nautilus-okx-live-dayuan
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./strategies:/strategies:ro
+      - ./logs:/logs
+    working_dir: /strategies
+    command: ["python", "smc_live_trader_logparams.py"]

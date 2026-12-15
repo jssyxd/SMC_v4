@@ -1,0 +1,15 @@
+[Unit]
+Description=SMC v5 live dayuan rejected-signal shadow outcome logger
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/nautilus-live-dayuan/rejected_signal_shadow.py --loop --interval 60 --log-since 6h --container nautilus-okx-live-dayuan --log-dir /opt/nautilus-live-dayuan/logs
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
