@@ -1,14 +1,24 @@
-const SNAPSHOT_URL = (process.env.SNAPSHOT_URL || "").replace(/\/+$/, "");
-const SNAPSHOT_TOKEN = process.env.SNAPSHOT_TOKEN || "";
+const ACCOUNTS = {
+  demo: {
+    url: (process.env.SNAPSHOT_URL || "").replace(/\/+$/, ""),
+    token: process.env.SNAPSHOT_TOKEN || "",
+  },
+  live: {
+    url: (process.env.SNAPSHOT_URL_LIVE || "").replace(/\/+$/, ""),
+    token: process.env.SNAPSHOT_TOKEN_LIVE || "",
+  },
+};
 
 module.exports = async (req, res) => {
-  if (!SNAPSHOT_URL || !SNAPSHOT_TOKEN) {
-    res.status(500).json({ error: "SNAPSHOT_URL and SNAPSHOT_TOKEN must be set" });
+  const key = (req.query && req.query.account) || "demo";
+  const account = ACCOUNTS[key];
+  if (!account || !account.url || !account.token) {
+    res.status(500).json({ error: `snapshot config missing for account "${key}"` });
     return;
   }
   try {
-    const upstream = await fetch(`${SNAPSHOT_URL}/runtime`, {
-      headers: { Authorization: `Bearer ${SNAPSHOT_TOKEN}` },
+    const upstream = await fetch(`${account.url}/runtime`, {
+      headers: { Authorization: `Bearer ${account.token}` },
       cache: "no-store",
     });
     const text = await upstream.text();

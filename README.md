@@ -311,26 +311,40 @@ python make_report.py
 
 ### 10.2 环境变量
 
-Settings → Environment Variables，加两个变量，Production 和 Preview 都勾。
+Settings → Environment Variables，加四个变量，Production 和 Preview 都勾。
 
 | 变量 | 值 | 说明 |
 |---|---|---|
-| `SNAPSHOT_URL` | `http://45.124.64.89:8787` | VPS 快照服务地址，函数从服务端调用它 |
-| `SNAPSHOT_TOKEN` | 见下 | 快照服务的 Bearer token |
+| `SNAPSHOT_URL` | `http://45.124.64.89:8787` | demo 账户（OKX-DEMO-001）快照服务 |
+| `SNAPSHOT_TOKEN` | 见下 | demo 快照服务的 Bearer token |
+| `SNAPSHOT_URL_LIVE` | `http://45.124.64.89:8788` | live 账户（OKX-DAYUAN-001）快照服务 |
+| `SNAPSHOT_TOKEN_LIVE` | 见下 | live 快照服务的 Bearer token |
 
-`SNAPSHOT_TOKEN` 在 VPS 的 `/opt/nautilus/snapshot.env`，本地副本在 `dashboard/snapshot.env`（已 gitignore）。值形如 `SNAPSHOT_TOKEN=<64 位十六进制>`。只填等号后面那段，不要带 `SNAPSHOT_TOKEN=` 前缀。
+`SNAPSHOT_TOKEN` 在 VPS 的 `/opt/nautilus/snapshot.env`，`SNAPSHOT_TOKEN_LIVE` 在 `/opt/nautilus-live-dayuan/snapshot.env`。值形如 `SNAPSHOT_TOKEN=<64 位十六进制>`，只填等号后面的值。
 
-这个 token 只授权读取快照接口。OKX 私钥留在 VPS，不会进 Vercel。
+这两个 token 只授权读取快照接口。OKX 私钥留在 VPS，不会进 Vercel。
 
-### 10.3 部署后验证
+### 10.3 双账户与页面
+
+左侧栏有两个账户标签 `demo` / `live`，切换时 URL 变为 `#/<account>/<page>`，页面用 `?account=demo|live` 调用接口。
+
+- 总览：实时行情、KPI、账户权益卡片、多策略累计盈亏曲线、策略指标表、策略绩效曲线、回撤曲线、每日盈亏、按标的盈亏、平仓退出原因分布、持仓、挂单、最近成交（含已实现盈亏与净手续费资金费盈亏）、当前启用参数
+- 策略：策略指标表，点击「查看详情」进入单策略面板（累计盈亏、回撤、月度盈亏热力图、按方向盈亏、交易记录）
+- 交易记录：按策略、方向、日期筛选并分页
+- 风险 / 归因：占位页，即将上线
+
+### 10.4 部署后验证
 
 ```bash
-curl -H "Authorization: Bearer <token>" https://<你的域名>/api/status
+curl "https://<你的域名>/api/status?account=demo"
+curl "https://<你的域名>/api/status?account=live"
+curl "https://<你的域名>/api/analytics?account=demo"
+curl "https://<你的域名>/api/tickers?account=demo"
 ```
 
-返回 JSON 即为正常。页面在根路径，四个接口分别是 `/api/status`、`/api/history`、`/api/daily`、`/api/runtime`。
+返回 JSON 即为正常。接口有 `/api/status`、`/api/history`、`/api/daily`、`/api/runtime`、`/api/analytics`、`/api/tickers`，未带 `account` 时默认 `demo`。
 
-### 10.4 参数面板的数据来源
+### 10.5 参数面板的数据来源
 
 面板上的每个参数和退出原因占比都来自交易程序写出的 `/opt/nautilus/logs/runtime_state.json`，由 `SMCLiveStrategy._publish_runtime()` 写入，Vercel 函数只做转发。看板不自己计算任何策略参数。
 

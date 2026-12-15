@@ -22,6 +22,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versioning: SemVer.
 - `v5/` versioned deployment artifact (`strategy/`, `configs/`, `deploy/cutover_reset.py`, `deploy/snapshot_server.py`, `dashboard/`, README).
 - `v5/deploy/cutover_reset.py` to cancel pending orders, market-close positions, verify flat during version reset.
 
+## [4.3.0] — 2026-12-15
+
+### Added
+- 看板左侧 `demo` / `live` 两个账户标签，对应 OKX-DEMO-001 与 OKX-DAYUAN-001 两套快照服务（8787 / 8788）。
+- 看板新增页面：总览、策略、单策略详情（累计盈亏、回撤、月度盈亏热力图、按方向盈亏、交易记录）、交易记录（策略/方向/日期筛选与分页）、风险与归因占位页。
+- 快照服务新增 `/analytics`（策略级指标、累计盈亏曲线、月度盈亏、交易列表）与 `/tickers`（OKX 公共行情），以及 `?account=` 对端代理。
+- Vercel 函数支持 `account` 参数，并新增 `SNAPSHOT_URL_LIVE` / `SNAPSHOT_TOKEN_LIVE`。
+
+### Changed
+- 看板布局对齐 Quant-Performance-Dashboard 的面板划分，原有板块全部保留，面板文字中文化。
+- 快照服务统一为单一版本：环境变量配置数据目录、OKX 模拟盘开关、版本统计起点。
+
 ## [4.2.0] — 2026-12-13
 
 ### Added
